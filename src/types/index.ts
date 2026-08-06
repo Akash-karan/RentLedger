@@ -1,0 +1,112 @@
+export type PaymentStatus = 'Paid' | 'Partial' | 'Advance';
+
+export type PaymentMode = 'UPI' | 'Bank Transfer' | 'Cash' | 'Other';
+
+export type AddressProofType = 'Aadhaar Card' | 'PAN Card' | 'Driving License' | 'Passport' | 'Voter ID' | 'Other';
+
+export interface AddressProofFile {
+  fileName: string;
+  fileData: string; // Base64 data URL
+  fileType: string;
+  fileSize?: number;
+}
+
+export interface RoomDetails {
+  id: string;
+  name: string;
+  monthlyRent: number; // Rent for this room
+  advanceAmount?: number; // Advance Amount / Security Deposit
+  tenantName?: string;
+  tenantPhone?: string;
+  tenantAddressProofType?: AddressProofType | string;
+  tenantAddressProof?: string;
+  tenantAddressProofFile?: AddressProofFile;
+  isOccupied?: boolean;
+}
+
+export const isRoomOccupied = (room: RoomDetails): boolean => {
+  if (typeof room.isOccupied === 'boolean') return room.isOccupied;
+  return Boolean(room.tenantName && room.tenantName.trim().length > 0);
+};
+
+export interface House {
+  id: string;
+  name: string;
+  address?: string; // Complete Property Address
+  location?: string; // City / Area (e.g., Chennai)
+  dueDay: number; // Day of month rent is due (e.g. 5)
+  rooms?: string[]; // Simple room names list
+  roomsDetails?: RoomDetails[]; // Detailed room records
+  createdAt: string;
+  updatedAt: string;
+  // Legacy optional fields for backward compatibility
+  monthlyRent?: number;
+  tenantName?: string;
+  tenantPhone?: string;
+}
+
+export const getHouseMonthlyRent = (house: House): number => {
+  if (house.roomsDetails && house.roomsDetails.length > 0) {
+    return house.roomsDetails.reduce((sum, r) => sum + (Number(r.monthlyRent) || 0), 0);
+  }
+  return house.monthlyRent || 0;
+};
+
+export const getHouseOccupiedMonthlyRent = (house: House): number => {
+  if (house.roomsDetails && house.roomsDetails.length > 0) {
+    return house.roomsDetails
+      .filter(r => isRoomOccupied(r))
+      .reduce((sum, r) => sum + (Number(r.monthlyRent) || 0), 0);
+  }
+  return house.monthlyRent || 0;
+};
+
+export interface Payment {
+  id: string;
+  houseId: string;
+  room?: string; // Selected room if applicable
+  amount: number;
+  paymentDate: string; // ISO date format YYYY-MM-DD
+  paymentMode: PaymentMode | string;
+  status: PaymentStatus;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DateRangePreset = 
+  | 'this_month'
+  | 'last_month'
+  | 'last_3_months'
+  | 'last_6_months'
+  | 'this_year'
+  | 'all_time'
+  | 'custom';
+
+export type CurrencySymbol = '₹' | '$' | '€' | '£';
+
+export interface AnalyticsSummary {
+  totalHouses: number;
+  occupiedHouses: number;
+  totalRooms: number;
+  occupiedRoomsCount: number;
+  vacantRoomsCount: number;
+  totalExpectedMonthlyRent: number;
+  totalCollectedThisMonth: number;
+  pendingRentThisMonth: number;
+  collectionRateThisMonth: number; // percentage
+  thisYearCollection: number;
+  averageMonthlyIncome: number;
+  highestCollectionMonth: { month: string; amount: number };
+  highestEarningHouse: { name: string; amount: number };
+  totalPaymentsCount: number;
+  averagePaymentAmount: number;
+}
+
+export interface ImportExportData {
+  version: string;
+  exportedAt: string;
+  houses: House[];
+  payments: Payment[];
+  currencySymbol: CurrencySymbol;
+}

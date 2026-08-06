@@ -1,0 +1,206 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-primary: #ffffff;
+    --bg-secondary: #f8fafc;
+    --bg-card: #ffffff;
+    --text-primary: #0f172a;
+    --text-secondary: #64748b;
+    --border-color: #e2e8f0;
+    --accent: #0f172a;
+    --accent-soft: #f1f5f9;
+    --control-height: 2.5rem;
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  }
+
+  .dark {
+    --bg-primary: #0a0a0a;
+    --bg-secondary: #111111;
+    --bg-card: #141414;
+    --text-primary: #fafafa;
+    --text-secondary: #a1a1aa;
+    --border-color: #262626;
+    --accent: #fafafa;
+    --accent-soft: #1a1a1a;
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  }
+
+  .dark body,
+  .dark {
+    color-scheme: dark;
+  }
+}
+
+body {
+  margin: 0;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+  /* Shared form controls */
+  .form-control {
+    @apply box-border h-10 px-4 text-sm rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-zinc-400;
+  }
+
+  .form-control-plain {
+    @apply box-border h-10 px-4 text-sm rounded-xl border border-slate-300 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-zinc-400;
+  }
+
+  /* Native select with properly inset chevron */
+  .form-select {
+    @apply box-border h-10 pl-4 text-sm rounded-xl border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-zinc-400 cursor-pointer font-medium;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    padding-right: 2.5rem;
+    background-color: #f8fafc;
+    background-image: var(--select-chevron);
+    background-repeat: no-repeat;
+    background-position: right 0.875rem center;
+    background-size: 1rem 1rem;
+  }
+  .dark .form-select {
+    background-color: #18181b;
+  }
+
+  .form-select-plain {
+    @apply box-border h-10 pl-4 text-sm rounded-xl border border-slate-300 dark:border-zinc-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-zinc-400 cursor-pointer font-medium;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    padding-right: 2.5rem;
+    background-color: #ffffff;
+    background-image: var(--select-chevron);
+    background-repeat: no-repeat;
+    background-position: right 0.875rem center;
+    background-size: 1rem 1rem;
+  }
+  .dark .form-select-plain {
+    background-color: #18181b;
+  }
+
+  .form-select::-ms-expand,
+  .form-select-plain::-ms-expand {
+    display: none;
+  }
+
+  /* Search field */
+  .form-search {
+    @apply form-control w-full pl-10 pr-10;
+  }
+
+  /* Standard action / filter buttons */
+  .form-btn {
+    @apply box-border h-10 px-4 inline-flex items-center justify-center gap-2 text-sm font-semibold rounded-xl transition-colors;
+  }
+
+  .form-chip {
+    @apply box-border h-10 px-3.5 inline-flex items-center justify-center text-xs font-semibold rounded-xl transition-all;
+  }
+
+  /* Black & White Primary Action Buttons */
+  .btn-primary {
+    @apply form-btn bg-slate-900 hover:bg-slate-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 transition-all duration-150 shadow-sm;
+  }
+
+  .btn-primary-sm {
+    @apply form-btn bg-slate-900 hover:bg-slate-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 transition-colors shadow-sm;
+  }
+
+  .accent-text {
+    @apply text-slate-900 dark:text-zinc-100;
+  }
+
+  .accent-soft {
+    @apply bg-slate-100 text-slate-900 border-slate-300 dark:bg-zinc-800 dark:text-zinc-100 dark:border-zinc-700;
+  }
+
+  .focus-ring {
+    @apply focus:ring-2 focus:ring-slate-900 dark:focus:ring-zinc-400 focus:outline-none;
+  }
+
+  .surface-card {
+    @apply bg-white border-slate-200;
+  }
+  .dark .surface-card {
+    @apply bg-[#141414] border-zinc-800;
+  }
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(156, 163, 175, 0.3);
+  border-radius: 9999px;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(156, 163, 175, 0.5);
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* Glassmorphism utility */
+.glass-panel {
+  background: rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.light .glass-panel {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+/* Native datepicker indicator styling */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.65;
+  padding: 4px;
+  border-radius: 8px;
+  transition: all 0.15s ease;
+}
+input[type="date"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+  background-color: rgba(15, 23, 42, 0.1);
+}
+.dark input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.7) sepia(0.05) saturate(0) brightness(1.2);
+  opacity: 0.7;
+}
+.dark input[type="date"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+  filter: invert(0.9) brightness(1.4);
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+@keyframes slideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-slide-in-right {
+  animation: slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
