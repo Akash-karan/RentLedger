@@ -18,6 +18,7 @@ export interface RoomDetails {
   advanceAmount?: number; // Advance Amount / Security Deposit
   tenantName?: string;
   tenantPhone?: string;
+  tenantCountryCode?: string;
   tenantAddressProofType?: AddressProofType | string;
   tenantAddressProof?: string;
   tenantAddressProofFile?: AddressProofFile;
@@ -29,6 +30,34 @@ export const isRoomOccupied = (room: RoomDetails): boolean => {
   return Boolean(room.tenantName && room.tenantName.trim().length > 0);
 };
 
+export type ShareRole = 'viewer' | 'editor';
+
+export interface PropertyInvite {
+  id: string;
+  token: string;
+  ownerId: string;
+  ownerEmail: string;
+  inviteeEmail: string;
+  houseIds: string[];
+  houseNames?: string[];
+  role: ShareRole;
+  status: 'pending' | 'accepted' | 'revoked';
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface PropertyShare {
+  id: string;
+  inviteId: string;
+  houseId: string;
+  sharedWithUserId: string;
+  sharedWithEmail: string;
+  ownerUserId: string;
+  ownerEmail?: string;
+  role: ShareRole;
+  createdAt: string;
+}
+
 export interface House {
   id: string;
   name: string;
@@ -39,6 +68,10 @@ export interface House {
   roomsDetails?: RoomDetails[]; // Detailed room records
   createdAt: string;
   updatedAt: string;
+  // Sharing & RBAC metadata
+  userRole?: ShareRole; // Role of current user on this property (undefined = owner)
+  isOwner?: boolean;
+  sharedUsers?: PropertyShare[];
   // Legacy optional fields for backward compatibility
   monthlyRent?: number;
   tenantName?: string;
@@ -47,19 +80,17 @@ export interface House {
 
 export const getHouseMonthlyRent = (house: House): number => {
   if (house.roomsDetails && house.roomsDetails.length > 0) {
-    return house.roomsDetails.reduce((sum, r) => sum + (Number(r.monthlyRent) || 0), 0);
-  }
-  return house.monthlyRent || 0;
-};
-
-export const getHouseOccupiedMonthlyRent = (house: House): number => {
-  if (house.roomsDetails && house.roomsDetails.length > 0) {
     return house.roomsDetails
       .filter(r => isRoomOccupied(r))
       .reduce((sum, r) => sum + (Number(r.monthlyRent) || 0), 0);
   }
-  return house.monthlyRent || 0;
+  if (house.tenantName && house.tenantName.trim().length > 0) {
+    return house.monthlyRent || 0;
+  }
+  return 0;
 };
+
+export const getHouseOccupiedMonthlyRent = getHouseMonthlyRent;
 
 export interface Payment {
   id: string;
@@ -93,6 +124,7 @@ export interface AnalyticsSummary {
   vacantRoomsCount: number;
   totalExpectedMonthlyRent: number;
   totalCollectedThisMonth: number;
+  totalCollectedLastMonth: number;
   pendingRentThisMonth: number;
   collectionRateThisMonth: number; // percentage
   thisYearCollection: number;

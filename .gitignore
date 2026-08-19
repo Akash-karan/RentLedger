@@ -25,3 +25,7 @@ Thumbs.db
 
 # Antigravity temporary files
 .gemini/
+.agent/
+.agents/
+.codex/
+.cursor/

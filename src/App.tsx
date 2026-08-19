@@ -2,15 +2,33 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Navbar } from './components/Layout/Navbar';
 import { DashboardView } from './components/Dashboard/DashboardView';
 import { HouseManagement } from './components/Houses/HouseManagement';
-import { PropertyModal } from './components/Houses/PropertyModal';
+import { PropertyFormView } from './components/Houses/PropertyFormView';
 import { RecordPaymentModal } from './components/Payments/RecordPaymentModal';
 import { PaymentHistory } from './components/Payments/PaymentHistory';
 import { AnalyticsView } from './components/Analytics/AnalyticsView';
 import { SettingsView } from './components/Settings/SettingsView';
+import { AuthModal } from './components/Auth/AuthModal';
+import { OnboardingModal } from './components/Auth/OnboardingModal';
+import { AcceptInviteModal } from './components/Houses/AcceptInviteModal';
 import { House, Payment, CurrencySymbol } from './types';
 import { storageService } from './services/storageService';
+import { supabaseService } from './services/supabaseService';
+import { supabase, isSupabaseConfigured } from './services/supabaseClient';
 import { analyticsService } from './services/analyticsService';
 import { currencyService } from './services/currencyService';
+import { shareService } from './services/shareService';
+
+const isProfileComplete = (user: any) => {
+  if (!user) return false;
+  try {
+    const saved = localStorage.getItem('rentledger_owner_profile_v1');
+    if (!saved) return false;
+    const parsed = JSON.parse(saved);
+    return Boolean(parsed.name && parsed.name.trim().length > 0 && parsed.phone && parsed.phone.trim().length > 0);
+  } catch {
+    return false;
+  }
+};
 
 export function App() {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
@@ -20,16 +38,76 @@ export function App() {
   const [houses, setHouses] = useState<House[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
 
+  // Auth State
+  const [user, setUser] = useState<any>(null);
+  const [isAuthOpen, setIsAuthOpen] = useState<boolean>(false);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
+
+  // Invite Token URL State
+  const [inviteToken, setInviteToken] = useState<string | null>(null);
+
   // Modal states
   const [isRecordPaymentOpen, setIsRecordPaymentOpen] = useState<boolean>(false);
-  const [isAddPropertyOpen, setIsAddPropertyOpen] = useState<boolean>(false);
   const [preselectedHouseId, setPreselectedHouseId] = useState<string | undefined>(undefined);
   const [editingPayment, setEditingPayment] = useState<Payment | null>(null);
 
-  // Initialize live exchange rates
+  // Detect ?invite_token=... URL param on app launch
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('invite_token');
+    if (token) {
+      setInviteToken(token);
+    }
+  }, []);
+
+  // Check onboarding on user change
+  useEffect(() => {
+    if (user) {
+      if (!isProfileComplete(user)) {
+        setShowOnboarding(true);
+      } else {
+        setShowOnboarding(false);
+      }
+    } else {
+      setShowOnboarding(false);
+    }
+  }, [user]);
+
+  const handleOnboardingComplete = (profileData: { name: string; phone: string; email: string; location: string }) => {
+    localStorage.setItem('rentledger_owner_profile_v1', JSON.stringify(profileData));
+    setShowOnboarding(false);
+  };
+
+  // Initialize live exchange rates & auth state
   useEffect(() => {
     currencyService.fetchLiveRates();
+
+    if (isSupabaseConfigured()) {
+      supabase.auth.getUser().then(({ data }) => {
+        setUser(data.user);
+      });
+
+      const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+        setUser(session?.user ?? null);
+        if (event === 'SIGNED_OUT') {
+          setIsAuthOpen(true);
+        }
+        loadData();
+      });
+
+      return () => {
+        authListener.subscription.unsubscribe();
+      };
+    }
   }, []);
+
+  const handleSignOut = async () => {
+    if (isSupabaseConfigured()) {
+      await supabase.auth.signOut();
+      setUser(null);
+    }
+    setIsAuthOpen(true);
+  };
 
   // Sync dark mode class on HTML document element
   useEffect(() => {
@@ -42,15 +120,37 @@ export function App() {
     }
   }, [isDarkMode]);
 
-  // Load initial data
-  const loadData = () => {
-    const loadedHouses = storageService.getHouses();
-    const loadedPayments = storageService.getPayments();
-    const loadedCurrency = storageService.getCurrency();
+  // Load initial data (instant local load + async Supabase sync + RBAC merge)
+  const loadData = async () => {
+    let baseHouses = storageService.getHouses();
+    let basePayments = storageService.getPayments();
+    setCurrencyState(storageService.getCurrency());
 
-    setHouses(loadedHouses);
-    setPayments(loadedPayments);
-    setCurrencyState(loadedCurrency);
+    if (user) {
+      // 1. Sync any pending invites/shares matching user.email upon login/signup
+      await shareService.syncPendingInvitesForUser(user.id, user.email);
+    }
+
+    if (supabaseService.isConfigured()) {
+      baseHouses = await supabaseService.fetchHouses(user?.email);
+      basePayments = await supabaseService.fetchPayments();
+    }
+
+    if (user) {
+      const shares = await shareService.getSharesForUser(user.id, user.email);
+      const shareMap = new Map(shares.map(s => [s.houseId, s]));
+
+      baseHouses = baseHouses.map(h => {
+        const share = shareMap.get(h.id);
+        if (share && share.sharedWithEmail?.toLowerCase() === user.email?.toLowerCase()) {
+          return { ...h, userRole: share.role, isOwner: false };
+        }
+        return { ...h, isOwner: true };
+      });
+    }
+
+    setHouses(baseHouses);
+    setPayments(basePayments);
   };
 
   useEffect(() => {
@@ -68,30 +168,30 @@ export function App() {
   }, [houses, payments]);
 
   // Handlers for House operations
-  const handleAddHouse = (houseData: Omit<House, 'id' | 'createdAt' | 'updatedAt'>) => {
-    storageService.addOrUpdateHouse(houseData);
-    loadData();
+  const handleAddHouse = async (houseData: Omit<House, 'id' | 'createdAt' | 'updatedAt'>) => {
+    await supabaseService.saveHouse(houseData);
+    await loadData();
   };
 
-  const handleEditHouse = (houseData: House) => {
-    storageService.addOrUpdateHouse(houseData);
-    loadData();
+  const handleEditHouse = async (houseData: House) => {
+    await supabaseService.saveHouse(houseData);
+    await loadData();
   };
 
-  const handleDeleteHouse = (houseId: string) => {
-    storageService.deleteHouse(houseId);
-    loadData();
+  const handleDeleteHouse = async (houseId: string) => {
+    await supabaseService.deleteHouse(houseId);
+    await loadData();
   };
 
   // Handlers for Payment operations
-  const handleSavePayment = (paymentData: Omit<Payment, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
-    storageService.addOrUpdatePayment(paymentData);
-    loadData();
+  const handleSavePayment = async (paymentData: Omit<Payment, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+    await supabaseService.savePayment(paymentData);
+    await loadData();
   };
 
-  const handleDeletePayment = (paymentId: string) => {
-    storageService.deletePayment(paymentId);
-    loadData();
+  const handleDeletePayment = async (paymentId: string) => {
+    await supabaseService.deletePayment(paymentId);
+    await loadData();
   };
 
   const handleOpenRecordPayment = (houseId?: string) => {
@@ -127,10 +227,13 @@ export function App() {
         setIsDarkMode={setIsDarkMode}
         currency={currency}
         setCurrency={setCurrency}
+        userEmail={user?.email}
+        onOpenAuth={() => setIsAuthOpen(true)}
+        onSignOut={handleSignOut}
       />
 
       {/* Main Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-8">
         {activeTab === 'dashboard' && (
           <DashboardView
             houses={houses}
@@ -138,7 +241,7 @@ export function App() {
             summary={summaryMetrics}
             currency={currency}
             onOpenRecordPayment={handleOpenRecordPayment}
-            onOpenAddHouse={() => setIsAddPropertyOpen(true)}
+            onOpenAddHouse={() => setActiveTab('add-property')}
             onNavigateTab={setActiveTab}
           />
         )}
@@ -147,10 +250,24 @@ export function App() {
           <HouseManagement
             houses={houses}
             currency={currency}
+            currentUser={user ? { id: user.id, email: user.email } : null}
             onAddHouse={handleAddHouse}
             onEditHouse={handleEditHouse}
             onDeleteHouse={handleDeleteHouse}
             onRecordPayment={(hId) => handleOpenRecordPayment(hId)}
+            onRefreshData={loadData}
+          />
+        )}
+
+        {activeTab === 'add-property' && (
+          <PropertyFormView
+            initialHouse={null}
+            currency={currency}
+            onSaveHouse={(data) => {
+              handleAddHouse(data);
+              setActiveTab('houses');
+            }}
+            onCancel={() => setActiveTab('houses')}
           />
         )}
 
@@ -175,29 +292,51 @@ export function App() {
 
         {activeTab === 'settings' && (
           <SettingsView
-            currency={currency}
-            setCurrency={setCurrency}
+            userEmail={user?.email}
+            onOpenAuth={() => setIsAuthOpen(true)}
+            onSignOut={handleSignOut}
             onRefreshData={loadData}
           />
         )}
       </main>
-
-      {/* Property Creation Modal (Accessible directly from Dashboard & Houses) */}
-      <PropertyModal
-        isOpen={isAddPropertyOpen}
-        onClose={() => setIsAddPropertyOpen(false)}
-        onSaveHouse={handleAddHouse}
-      />
 
       {/* Record Payment Modal */}
       <RecordPaymentModal
         isOpen={isRecordPaymentOpen}
         onClose={() => setIsRecordPaymentOpen(false)}
         houses={houses}
+        payments={payments}
         currency={currency}
         initialHouseId={preselectedHouseId}
         initialPayment={editingPayment}
         onSavePayment={handleSavePayment}
+      />
+
+      {/* Supabase Auth Modal */}
+      <AuthModal
+        isOpen={isAuthOpen}
+        onClose={() => setIsAuthOpen(false)}
+        onSuccess={loadData}
+      />
+
+      {/* Mandatory Profile Onboarding Modal for New Google/Social Users */}
+      {showOnboarding && user && (
+        <OnboardingModal
+          user={user}
+          onComplete={handleOnboardingComplete}
+        />
+      )}
+
+      {/* Accept Property Invite Modal */}
+      <AcceptInviteModal
+        isOpen={Boolean(inviteToken)}
+        token={inviteToken}
+        currentUser={user ? { id: user.id, email: user.email } : null}
+        onOpenAuth={() => setIsAuthOpen(true)}
+        onAcceptSuccess={(msg) => {
+          loadData();
+        }}
+        onClose={() => setInviteToken(null)}
       />
 
     </div>

@@ -16,6 +16,9 @@ import {
 } from 'lucide-react';
 import { House, Payment, PaymentMode, PaymentStatus, CurrencySymbol } from '../../types';
 import { currencyService } from '../../services/currencyService';
+import { formatReadableDate } from '../../utils/dateUtils';
+import { ModalPortal } from '../Common/ModalPortal';
+import { CustomSelect } from '../Common/CustomSelect';
 
 interface PaymentHistoryProps {
   payments: Payment[];
@@ -34,8 +37,8 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
   onDeletePayment,
   onExportCSV,
 }) => {
-  const [searchQuery, setSearchQuery] = useState('');
   const [selectedHouseId, setSelectedHouseId] = useState<string>('all');
+  const [selectedPeriod, setSelectedPeriod] = useState<string>('all');
   const [selectedMode, setSelectedMode] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'date-desc' | 'date-asc' | 'amount-desc' | 'amount-asc'>('date-desc');
@@ -48,30 +51,31 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
       // House filter
       if (selectedHouseId !== 'all' && p.houseId !== selectedHouseId) return false;
       
+      // Time Period Filter
+      if (selectedPeriod !== 'all') {
+        const pDate = new Date(p.paymentDate);
+        const now = new Date();
+        if (selectedPeriod === 'this_month') {
+          if (pDate.getMonth() !== now.getMonth() || pDate.getFullYear() !== now.getFullYear()) return false;
+        } else if (selectedPeriod === 'last_month') {
+          const lm = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+          if (pDate.getMonth() !== lm.getMonth() || pDate.getFullYear() !== lm.getFullYear()) return false;
+        } else if (selectedPeriod === 'last_3_months') {
+          const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+          if (pDate < threeMonthsAgo) return false;
+        } else if (selectedPeriod === 'last_6_months') {
+          const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+          if (pDate < sixMonthsAgo) return false;
+        } else if (selectedPeriod === 'this_year') {
+          if (pDate.getFullYear() !== now.getFullYear()) return false;
+        }
+      }
+
       // Mode filter
       if (selectedMode !== 'all' && p.paymentMode !== selectedMode) return false;
 
       // Status filter
       if (selectedStatus !== 'all' && p.status !== selectedStatus) return false;
-
-      // Search query
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase();
-        const house = houseMap.get(p.houseId);
-        const houseName = house?.name.toLowerCase() || '';
-        const tenantName = house?.tenantName?.toLowerCase() || '';
-        const notes = p.notes?.toLowerCase() || '';
-        const date = p.paymentDate.toLowerCase();
-        const mode = p.paymentMode.toLowerCase();
-        const amountStr = p.amount.toString();
-
-        return houseName.includes(query) || 
-               tenantName.includes(query) || 
-               notes.includes(query) || 
-               date.includes(query) || 
-               mode.includes(query) ||
-               amountStr.includes(query);
-      }
 
       return true;
     }).sort((a, b) => {
@@ -81,117 +85,157 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
       if (sortBy === 'amount-asc') return a.amount - b.amount;
       return 0;
     });
-  }, [payments, searchQuery, selectedHouseId, selectedMode, selectedStatus, sortBy, houseMap]);
+  }, [payments, selectedHouseId, selectedPeriod, selectedMode, selectedStatus, sortBy]);
 
   const totalFilteredAmount = useMemo(() => {
     return filteredPayments.reduce((sum, p) => sum + p.amount, 0);
   }, [filteredPayments]);
 
+  const handleExportFilteredCSV = () => {
+    const headers = [
+      'Date',
+      'Property Name',
+      'Room / Portion',
+      'Tenant Name',
+      `Amount (${currency})`,
+      'Payment Mode',
+      'Status',
+      'Notes'
+    ];
+
+    const rows = filteredPayments.map(p => {
+      const house = houseMap.get(p.houseId);
+      const roomDetail = house?.roomsDetails?.find(r => r.name === p.room);
+      const tenantName = roomDetail?.tenantName || house?.tenantName || 'Vacant / No Tenant';
+      const readableDate = formatReadableDate(p.paymentDate);
+
+      return [
+        `"${readableDate.replace(/"/g, '""')}"`,
+        `"${(house?.name || 'Unknown Property').replace(/"/g, '""')}"`,
+        `"${(p.room || 'N/A').replace(/"/g, '""')}"`,
+        `"${tenantName.replace(/"/g, '""')}"`,
+        p.amount,
+        `"${(p.paymentMode || '').replace(/"/g, '""')}"`,
+        `"${(p.status || '').replace(/"/g, '""')}"`,
+        `"${(p.notes || '').replace(/"/g, '""')}"`
+      ].join(',');
+    });
+
+    const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `RentLedger_Filtered_History_${new Date().toISOString().substring(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-6 pb-12 animate-fadeIn">
       
-      {/* Header & Export */}
+      {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-outfit text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            History
+            Payment History
           </h1>
-          <p className="text-sm text-slate-500 dark:text-zinc-400 font-medium">View, search, filter, and export all recorded rent transactions</p>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
+            Full transaction records ({filteredPayments.length} of {payments.length} transactions)
+          </p>
         </div>
+
         <button
-          onClick={onExportCSV}
-          className="flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 font-bold text-sm shadow-md transition-all duration-150 cursor-pointer"
+          onClick={handleExportFilteredCSV}
+          className="btn-primary text-xs sm:text-sm font-semibold py-2.5 px-4 rounded-xl flex items-center space-x-2 shadow-sm cursor-pointer self-start sm:self-auto"
         >
-          <FileSpreadsheet className="w-5 h-5 stroke-[2.5]" />
-          <span>Export Ledger (CSV)</span>
+          <FileSpreadsheet className="w-4 h-4 stroke-[2.5]" />
+          <span>Export Excel / CSV ({filteredPayments.length})</span>
         </button>
       </div>
 
-      {/* Search & Filters Bar */}
-      <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-zinc-800/80 rounded-2xl p-4 shadow-sm space-y-3">
+      {/* Filters Bar */}
+      <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-zinc-800/80 rounded-2xl p-4 shadow-sm">
         
-        {/* Search */}
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Search by property, tenant name, date, or notes..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="form-search"
-          />
-          {searchQuery && (
-            <button 
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
         {/* Filters Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
           
+          {/* Time Period Filter */}
+          <div>
+            <label className="block text-slate-400 mb-1 font-semibold text-xs">Time Period</label>
+            <CustomSelect
+              value={selectedPeriod}
+              onChange={setSelectedPeriod}
+              options={[
+                { value: 'all', label: 'All Time' },
+                { value: 'this_month', label: 'This Month' },
+                { value: 'last_month', label: 'Last Month' },
+                { value: 'last_3_months', label: 'Last 3 Months' },
+                { value: 'last_6_months', label: 'Last 6 Months' },
+                { value: 'this_year', label: 'This Year' },
+              ]}
+            />
+          </div>
+
           {/* Property Filter */}
           <div>
             <label className="block text-slate-400 mb-1 font-semibold text-xs">Property</label>
-            <select
+            <CustomSelect
               value={selectedHouseId}
-              onChange={(e) => setSelectedHouseId(e.target.value)}
-              className="form-select w-full"
-            >
-              <option value="all">All Properties ({houses.length})</option>
-              {houses.map(h => (
-                <option key={h.id} value={h.id}>{h.name}</option>
-              ))}
-            </select>
+              onChange={setSelectedHouseId}
+              options={[
+                { value: 'all', label: `All Properties (${houses.length})` },
+                ...houses.map(h => ({ value: h.id, label: h.name }))
+              ]}
+            />
           </div>
 
           {/* Mode Filter */}
           <div>
             <label className="block text-slate-400 mb-1 font-semibold text-xs">Payment Mode</label>
-            <select
+            <CustomSelect
               value={selectedMode}
-              onChange={(e) => setSelectedMode(e.target.value)}
-              className="form-select w-full"
-            >
-              <option value="all">All Modes</option>
-              <option value="UPI">UPI</option>
-              <option value="Bank Transfer">Bank Transfer</option>
-              <option value="Cash">Cash</option>
-              <option value="Other">Other</option>
-            </select>
+              onChange={setSelectedMode}
+              options={[
+                { value: 'all', label: 'All Modes' },
+                { value: 'UPI', label: 'UPI' },
+                { value: 'Bank Transfer', label: 'Bank Transfer' },
+                { value: 'Cash', label: 'Cash' },
+                { value: 'Other', label: 'Other' },
+              ]}
+            />
           </div>
 
           {/* Status Filter */}
           <div>
             <label className="block text-slate-400 mb-1 font-semibold text-xs">Status</label>
-            <select
+            <CustomSelect
               value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value)}
-              className="form-select w-full"
-            >
-              <option value="all">All Statuses</option>
-              <option value="Paid">Paid</option>
-              <option value="Partial">Partial</option>
-              <option value="Advance">Advance</option>
-            </select>
+              onChange={setSelectedStatus}
+              options={[
+                { value: 'all', label: 'All Statuses' },
+                { value: 'Paid', label: 'Paid' },
+                { value: 'Partial', label: 'Partial' },
+                { value: 'Advance', label: 'Advance' },
+              ]}
+            />
           </div>
 
-          {/* Sort By */}
+          {/* Sort By Filter */}
           <div>
-            <label className="block text-slate-400 mb-1 font-semibold text-xs">Sort Order</label>
-            <select
+            <label className="block text-slate-400 mb-1 font-semibold text-xs">Sort By</label>
+            <CustomSelect
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
-              className="form-select w-full"
-            >
-              <option value="date-desc">Date (Newest First)</option>
-              <option value="date-asc">Date (Oldest First)</option>
-              <option value="amount-desc">Amount (Highest First)</option>
-              <option value="amount-asc">Amount (Lowest First)</option>
-            </select>
+              onChange={(val) => setSortBy(val as any)}
+              options={[
+                { value: 'date-desc', label: 'Date (Newest First)' },
+                { value: 'date-asc', label: 'Date (Oldest First)' },
+                { value: 'amount-desc', label: 'Amount (Highest First)' },
+                { value: 'amount-asc', label: 'Amount (Lowest First)' },
+              ]}
+            />
           </div>
 
         </div>
@@ -246,17 +290,20 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
               <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/60">
                 {filteredPayments.map(p => {
                   const house = houseMap.get(p.houseId);
+                  const roomDetail = house?.roomsDetails?.find(r => r.name === p.room);
+                  const tenantName = roomDetail?.tenantName || house?.tenantName || 'Vacant / No Tenant';
+
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-zinc-900/40 transition-colors">
-                      <td className="px-4 py-3.5 whitespace-nowrap font-mono text-xs text-slate-600 dark:text-zinc-300 font-semibold">
-                        {p.paymentDate}
+                      <td className="px-4 py-3.5 whitespace-nowrap font-sans text-xs text-slate-700 dark:text-zinc-300 font-semibold">
+                        {formatReadableDate(p.paymentDate)}
                       </td>
                       <td className="px-4 py-3.5">
                         <div className="font-bold text-slate-900 dark:text-white">
                           {house ? house.name : 'Unknown Property'}
                         </div>
                         <div className="text-xs text-slate-400 dark:text-zinc-500 font-medium">
-                          {house?.tenantName || 'No tenant record'}{p.room ? ` • ${p.room}` : ''}
+                          {tenantName}{p.room ? ` • ${p.room}` : ''}
                         </div>
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap font-outfit font-extrabold text-emerald-600 dark:text-emerald-400">
@@ -308,34 +355,36 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
 
       {/* Delete Confirmation Modal */}
       {deleteConfirmId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
-          <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
-            <div className="flex items-center space-x-3 text-rose-600">
-              <AlertTriangle className="w-6 h-6" />
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Delete Transaction?</h3>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
-              Are you sure you want to delete this payment transaction? This will adjust your overall revenue and monthly analytics metrics.
-            </p>
-            <div className="flex justify-end space-x-3 pt-2">
-              <button
-                onClick={() => setDeleteConfirmId(null)}
-                className="form-btn text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-900 text-sm"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  onDeletePayment(deleteConfirmId);
-                  setDeleteConfirmId(null);
-                }}
-                className="form-btn text-white bg-rose-600 hover:bg-rose-500 text-sm font-semibold shadow-md"
-              >
-                Confirm Delete
-              </button>
+        <ModalPortal>
+          <div className="modal-overlay">
+            <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+              <div className="flex items-center space-x-3 text-rose-600">
+                <AlertTriangle className="w-6 h-6" />
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">Delete Transaction?</h3>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
+                Are you sure you want to delete this payment transaction? This will adjust your overall revenue and monthly analytics metrics.
+              </p>
+              <div className="flex justify-end space-x-3 pt-2">
+                <button
+                  onClick={() => setDeleteConfirmId(null)}
+                  className="form-btn text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-900 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    onDeletePayment(deleteConfirmId);
+                    setDeleteConfirmId(null);
+                  }}
+                  className="form-btn text-white bg-rose-600 hover:bg-rose-500 text-sm font-semibold shadow-md"
+                >
+                  Confirm Delete
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
     </div>

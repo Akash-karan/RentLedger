@@ -268,23 +268,26 @@ export const storageService = {
     const houseMap = new Map(houses.map(h => [h.id, h]));
     const payments = this.getPayments();
 
-    const headers = ['Payment ID', 'House Name', 'Tenant Name', 'Amount', 'Payment Date', 'Payment Mode', 'Status', 'Notes'];
+    const headers = ['Payment ID', 'Date', 'Property Name', 'Room / Portion', 'Tenant Name', 'Amount', 'Payment Mode', 'Status', 'Notes'];
     const rows = payments.map(p => {
       const house = houseMap.get(p.houseId);
-      const tenantLabel = (house?.tenantName || p.room || 'N/A').replace(/"/g, '""');
+      const roomDetail = house?.roomsDetails?.find(r => r.name === p.room);
+      const tenantName = roomDetail?.tenantName || house?.tenantName || 'Vacant / No Tenant';
+
       return [
         p.id,
-        `"${house ? house.name.replace(/"/g, '""') : 'Unknown'}"`,
-        `"${tenantLabel}"`,
+        `"${(p.paymentDate || '').replace(/"/g, '""')}"`,
+        `"${(house?.name || 'Unknown Property').replace(/"/g, '""')}"`,
+        `"${(p.room || 'N/A').replace(/"/g, '""')}"`,
+        `"${tenantName.replace(/"/g, '""')}"`,
         p.amount,
-        p.paymentDate,
-        p.paymentMode,
-        p.status,
+        `"${(p.paymentMode || '').replace(/"/g, '""')}"`,
+        `"${(p.status || '').replace(/"/g, '""')}"`,
         `"${(p.notes || '').replace(/"/g, '""')}"`,
       ].join(',');
     });
 
-    return [headers.join(','), ...rows].join('\n');
+    return '\uFEFF' + [headers.join(','), ...rows].join('\n');
   },
 
   importJSON(jsonString: string): { success: boolean; message: string } {

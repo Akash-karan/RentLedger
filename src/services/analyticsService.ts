@@ -69,14 +69,10 @@ export const analyticsService = {
         totalRooms += h.rooms.length;
         occupiedRoomsCount += h.rooms.length;
         totalExpectedMonthlyRent += getHouseMonthlyRent(h);
-      } else {
+      } else if (h.tenantName) {
         totalRooms += 1;
-        if (h.tenantName) {
-          occupiedRoomsCount += 1;
-          totalExpectedMonthlyRent += h.monthlyRent || 0;
-        } else {
-          vacantRoomsCount += 1;
-        }
+        occupiedRoomsCount += 1;
+        totalExpectedMonthlyRent += h.monthlyRent || 0;
       }
     });
 
@@ -95,6 +91,18 @@ export const analyticsService = {
     });
 
     const totalCollectedThisMonth = thisMonthPayments.reduce((sum, p) => sum + p.amount, 0);
+
+    // Previous month payments
+    const lastMonthDate = new Date(currentYear, currentMonth - 1, 1);
+    const lastMonthYear = lastMonthDate.getFullYear();
+    const lastMonthNum = lastMonthDate.getMonth();
+
+    const lastMonthPayments = payments.filter(p => {
+      const d = new Date(p.paymentDate);
+      return d.getFullYear() === lastMonthYear && d.getMonth() === lastMonthNum;
+    });
+
+    const totalCollectedLastMonth = lastMonthPayments.reduce((sum, p) => sum + p.amount, 0);
 
     const pendingRentThisMonth = Math.max(0, totalExpectedMonthlyRent - totalCollectedThisMonth);
 
@@ -160,6 +168,7 @@ export const analyticsService = {
       vacantRoomsCount,
       totalExpectedMonthlyRent,
       totalCollectedThisMonth,
+      totalCollectedLastMonth,
       pendingRentThisMonth,
       collectionRateThisMonth,
       thisYearCollection,

@@ -8,7 +8,8 @@ import {
   BarChart3, 
   Settings, 
   Moon, 
-  Sun
+  Sun,
+  User
 } from 'lucide-react';
 import { CurrencySymbol } from '../../types';
 
@@ -19,6 +20,9 @@ interface NavbarProps {
   setIsDarkMode: (val: boolean) => void;
   currency: CurrencySymbol;
   setCurrency: (cur: CurrencySymbol) => void;
+  userEmail?: string | null;
+  onOpenAuth: () => void;
+  onSignOut: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -28,6 +32,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   setIsDarkMode,
   currency,
   setCurrency,
+  userEmail,
+  onOpenAuth,
+  onSignOut,
 }) => {
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -91,7 +98,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Dark/Light Mode Toggle */}
             <button
               onClick={() => setIsDarkMode(!isDarkMode)}
-              className="h-10 w-10 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-900 transition-colors border border-slate-200/60 dark:border-zinc-800"
+              className="h-10 w-10 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-900 transition-colors border border-slate-200/60 dark:border-zinc-800 cursor-pointer"
               title={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
             >
               {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-600" />}
