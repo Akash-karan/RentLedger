@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Navbar } from './components/Layout/Navbar';
+import { LandingView } from './components/Landing/LandingView';
 import { DashboardView } from './components/Dashboard/DashboardView';
 import { HouseManagement } from './components/Houses/HouseManagement';
 import { PropertyFormView } from './components/Houses/PropertyFormView';
@@ -31,7 +32,7 @@ const isProfileComplete = (user: any) => {
 };
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<string>('dashboard');
+  const [activeTab, setActiveTab] = useState<string>('landing');
   const [isDarkMode, setIsDarkMode] = useState<boolean>(true);
   const [currency, setCurrencyState] = useState<CurrencySymbol>('₹');
 
@@ -60,7 +61,7 @@ export function App() {
     }
   }, []);
 
-  // Check onboarding on user change
+  // Check onboarding & route user into dashboard on login
   useEffect(() => {
     if (user) {
       if (!isProfileComplete(user)) {
@@ -68,14 +69,19 @@ export function App() {
       } else {
         setShowOnboarding(false);
       }
+      // Post-login flow: Route to dashboard if currently on landing page
+      setActiveTab((prev) => (prev === 'landing' ? 'dashboard' : prev));
     } else {
       setShowOnboarding(false);
+      // Unauthenticated state: Route to landing page
+      setActiveTab('landing');
     }
   }, [user]);
 
   const handleOnboardingComplete = (profileData: { name: string; phone: string; email: string; location: string }) => {
     localStorage.setItem('rentledger_owner_profile_v1', JSON.stringify(profileData));
     setShowOnboarding(false);
+    setActiveTab('dashboard');
   };
 
   // Initialize live exchange rates & auth state
@@ -88,9 +94,13 @@ export function App() {
       });
 
       const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
-        setUser(session?.user ?? null);
+        const currentUser = session?.user ?? null;
+        setUser(currentUser);
+
         if (event === 'SIGNED_OUT') {
-          setIsAuthOpen(true);
+          setActiveTab('landing');
+        } else if (event === 'SIGNED_IN' && currentUser) {
+          setActiveTab('dashboard');
         }
         loadData();
       });
@@ -104,9 +114,9 @@ export function App() {
   const handleSignOut = async () => {
     if (isSupabaseConfigured()) {
       await supabase.auth.signOut();
-      setUser(null);
     }
-    setIsAuthOpen(true);
+    setUser(null);
+    setActiveTab('landing');
   };
 
   // Sync dark mode class on HTML document element
@@ -127,7 +137,6 @@ export function App() {
     setCurrencyState(storageService.getCurrency());
 
     if (user) {
-      // 1. Sync any pending invites/shares matching user.email upon login/signup
       await shareService.syncPendingInvitesForUser(user.id, user.email);
     }
 
@@ -155,7 +164,7 @@ export function App() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [user]);
 
   const setCurrency = (c: CurrencySymbol) => {
     setCurrencyState(c);
@@ -232,73 +241,81 @@ export function App() {
         onSignOut={handleSignOut}
       />
 
-      {/* Main Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-8">
-        {activeTab === 'dashboard' && (
-          <DashboardView
-            houses={houses}
-            payments={payments}
-            summary={summaryMetrics}
-            currency={currency}
-            onOpenRecordPayment={handleOpenRecordPayment}
-            onOpenAddHouse={() => setActiveTab('add-property')}
-            onNavigateTab={setActiveTab}
-          />
-        )}
+      {/* Landing Page Entry View (Unauthenticated or explicit landing selection) */}
+      {(activeTab === 'landing' || !user) ? (
+        <LandingView
+          onOpenAuth={() => setIsAuthOpen(true)}
+          currency={currency}
+        />
+      ) : (
+        /* Main Application Container for Authenticated Users */
+        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-8">
+          {activeTab === 'dashboard' && (
+            <DashboardView
+              houses={houses}
+              payments={payments}
+              summary={summaryMetrics}
+              currency={currency}
+              onOpenRecordPayment={handleOpenRecordPayment}
+              onOpenAddHouse={() => setActiveTab('add-property')}
+              onNavigateTab={setActiveTab}
+            />
+          )}
 
-        {activeTab === 'houses' && (
-          <HouseManagement
-            houses={houses}
-            currency={currency}
-            currentUser={user ? { id: user.id, email: user.email } : null}
-            onAddHouse={handleAddHouse}
-            onEditHouse={handleEditHouse}
-            onDeleteHouse={handleDeleteHouse}
-            onRecordPayment={(hId) => handleOpenRecordPayment(hId)}
-            onRefreshData={loadData}
-          />
-        )}
+          {activeTab === 'houses' && (
+            <HouseManagement
+              houses={houses}
+              currency={currency}
+              currentUser={user ? { id: user.id, email: user.email } : null}
+              onAddHouse={handleAddHouse}
+              onEditHouse={handleEditHouse}
+              onDeleteHouse={handleDeleteHouse}
+              onRecordPayment={(hId) => handleOpenRecordPayment(hId)}
+              onRefreshData={loadData}
+            />
+          )}
 
-        {activeTab === 'add-property' && (
-          <PropertyFormView
-            initialHouse={null}
-            currency={currency}
-            onSaveHouse={(data) => {
-              handleAddHouse(data);
-              setActiveTab('houses');
-            }}
-            onCancel={() => setActiveTab('houses')}
-          />
-        )}
+          {activeTab === 'add-property' && (
+            <PropertyFormView
+              initialHouse={null}
+              currency={currency}
+              onSaveHouse={(data) => {
+                handleAddHouse(data);
+                setActiveTab('houses');
+              }}
+              onCancel={() => setActiveTab('houses')}
+            />
+          )}
 
-        {activeTab === 'history' && (
-          <PaymentHistory
-            payments={payments}
-            houses={houses}
-            currency={currency}
-            onEditPayment={handleEditPaymentFromHistory}
-            onDeletePayment={handleDeletePayment}
-            onExportCSV={handleExportCSV}
-          />
-        )}
+          {activeTab === 'history' && (
+            <PaymentHistory
+              payments={payments}
+              houses={houses}
+              currency={currency}
+              onEditPayment={handleEditPaymentFromHistory}
+              onDeletePayment={handleDeletePayment}
+              onExportCSV={handleExportCSV}
+            />
+          )}
 
-        {activeTab === 'analytics' && (
-          <AnalyticsView
-            houses={houses}
-            payments={payments}
-            currency={currency}
-          />
-        )}
+          {activeTab === 'analytics' && (
+            <AnalyticsView
+              houses={houses}
+              payments={payments}
+              currency={currency}
+            />
+          )}
 
-        {activeTab === 'settings' && (
-          <SettingsView
-            userEmail={user?.email}
-            onOpenAuth={() => setIsAuthOpen(true)}
-            onSignOut={handleSignOut}
-            onRefreshData={loadData}
-          />
-        )}
-      </main>
+          {activeTab === 'settings' && (
+            <SettingsView
+              userEmail={user?.email}
+              onOpenAuth={() => setIsAuthOpen(true)}
+              onSignOut={handleSignOut}
+              onRefreshData={loadData}
+            />
+          )}
+        </main>
+      )}
 
       {/* Record Payment Modal */}
       <RecordPaymentModal
@@ -316,7 +333,10 @@ export function App() {
       <AuthModal
         isOpen={isAuthOpen}
         onClose={() => setIsAuthOpen(false)}
-        onSuccess={loadData}
+        onSuccess={() => {
+          loadData();
+          setActiveTab('dashboard');
+        }}
       />
 
       {/* Mandatory Profile Onboarding Modal for New Google/Social Users */}
@@ -335,6 +355,7 @@ export function App() {
         onOpenAuth={() => setIsAuthOpen(true)}
         onAcceptSuccess={(msg) => {
           loadData();
+          setActiveTab('dashboard');
         }}
         onClose={() => setInviteToken(null)}
       />
