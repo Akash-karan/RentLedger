@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Send, Eye, Edit3, UserPlus, AlertCircle } from 'lucide-react';
 import { House, ShareRole } from '../../types';
 import { ModalPortal } from '../Common/ModalPortal';
+import { toast } from '../Common/Toast';
 import { shareService } from '../../services/shareService';
 
 interface InvitePropertyModalProps {
@@ -37,7 +38,7 @@ export const InvitePropertyModal: React.FC<InvitePropertyModalProps> = ({
     setError(null);
 
     try {
-      const res = await shareService.addDirectShare({
+      await shareService.addDirectShare({
         ownerId: currentUser.id,
         ownerEmail: currentUser.email,
         inviteeEmail: inviteeEmail.trim(),
@@ -46,7 +47,8 @@ export const InvitePropertyModal: React.FC<InvitePropertyModalProps> = ({
         role,
       });
 
-      onSuccess(res.message);
+      toast.show('Invite sent successfully');
+      onSuccess('Invite sent successfully');
       onClose();
       setInviteeEmail('');
     } catch (err: any) {
@@ -69,10 +71,10 @@ export const InvitePropertyModal: React.FC<InvitePropertyModalProps> = ({
               </div>
               <div>
                 <h2 className="font-outfit text-base font-bold text-slate-900 dark:text-white">
-                  Collaborate on {targetHouse.name}
+                  Property Collaboration
                 </h2>
                 <p className="text-xs text-slate-400 dark:text-zinc-500 font-medium">
-                  Share property access directly by email
+                  Grant team access to manage {targetHouse.name}
                 </p>
               </div>
             </div>
@@ -97,11 +99,12 @@ export const InvitePropertyModal: React.FC<InvitePropertyModalProps> = ({
             {/* Invitee Email Input */}
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-1.5">
-                Enter the email ID of the person to share this property with *
+                Recipient Email *
               </label>
               <input
                 type="email"
                 required
+                autoComplete="email"
                 placeholder="colleague@example.com"
                 value={inviteeEmail}
                 onChange={(e) => setInviteeEmail(e.target.value)}
@@ -161,7 +164,7 @@ export const InvitePropertyModal: React.FC<InvitePropertyModalProps> = ({
                 className="btn-primary w-full py-3 text-xs font-bold shadow-md cursor-pointer flex items-center justify-center space-x-2 disabled:opacity-50"
               >
                 <Send className="w-4 h-4" />
-                <span>{loading ? 'Sending Invite...' : 'Invite'}</span>
+                <span>{loading ? 'Sending Invite...' : 'Send Invite'}</span>
               </button>
             </div>
 

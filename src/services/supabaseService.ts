@@ -35,8 +35,12 @@ export const supabaseService = {
       }
 
       let housesQuery = supabase.from('houses').select('*');
-      if (userId && sharedHouseIds.length > 0) {
-        housesQuery = housesQuery.or(`user_id.eq.${userId},id.in.(${sharedHouseIds.join(',')})`);
+      if (userId) {
+        if (sharedHouseIds.length > 0) {
+          housesQuery = housesQuery.or(`user_id.eq.${userId},id.in.("${sharedHouseIds.join('","')}")`);
+        } else {
+          housesQuery = housesQuery.eq('user_id', userId);
+        }
       } else if (sharedHouseIds.length > 0) {
         housesQuery = housesQuery.in('id', sharedHouseIds);
       }

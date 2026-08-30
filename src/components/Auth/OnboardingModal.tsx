@@ -51,10 +51,10 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ user, onComple
               <Building2 className="w-6 h-6" />
             </div>
             <h2 className="font-outfit text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight pt-1">
-              Complete Your Setup
+              Account Profile
             </h2>
             <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium max-w-xs mx-auto">
-              Welcome to RentLedger! Please complete your landlord profile details to unlock full access.
+              Please provide your contact details for automated receipt headers and property management.
             </p>
           </div>
 
@@ -75,6 +75,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ user, onComple
               <input
                 type="email"
                 disabled
+                autoComplete="email"
                 value={defaultEmail}
                 className="w-full form-control-plain text-xs font-medium bg-slate-100 dark:bg-zinc-900/60 text-slate-500 dark:text-zinc-500 cursor-not-allowed opacity-80"
               />
@@ -89,58 +90,66 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ user, onComple
                 <input
                   type="text"
                   required
-                  placeholder="Ramesh Kumar"
+                  autoComplete="name"
+                  placeholder="e.g. John Doe"
                   value={name}
                   onChange={(e) => { setName(e.target.value); setError(null); }}
-                  className="w-full form-control-plain text-xs font-medium pl-9"
+                  className={`w-full form-control-plain text-xs font-medium ${name ? 'pl-3' : 'pl-9'}`}
                 />
-                <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                {!name && (
+                  <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
               </div>
             </div>
 
             {/* Phone Number */}
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-1">
-                Contact Phone *
+                Phone Number *
               </label>
               <div className="relative">
                 <input
                   type="tel"
                   required
-                  placeholder="+91 98765 43210"
+                  autoComplete="tel"
+                  placeholder="+1 (555) 000-0000"
                   value={phone}
                   onChange={(e) => { setPhone(e.target.value); setError(null); }}
-                  className="w-full form-control-plain text-xs font-medium pl-9"
+                  className={`w-full form-control-plain text-xs font-medium ${phone ? 'pl-3' : 'pl-9'}`}
                 />
-                <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                {!phone && (
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
               </div>
             </div>
 
             {/* Location */}
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-1">
-                Location / City *
+                City / Location *
               </label>
               <div className="relative">
                 <input
                   type="text"
                   required
-                  placeholder="Chennai, Tamil Nadu"
+                  autoComplete="address-level2"
+                  placeholder="San Francisco, CA"
                   value={location}
                   onChange={(e) => { setLocation(e.target.value); setError(null); }}
-                  className="w-full form-control-plain text-xs font-medium pl-9"
+                  className={`w-full form-control-plain text-xs font-medium ${location ? 'pl-3' : 'pl-9'}`}
                 />
-                <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                {!location && (
+                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
               </div>
             </div>
 
             {/* Submit */}
             <button
               type="submit"
-              className="btn-primary w-full py-3 text-xs font-bold shadow-md cursor-pointer flex items-center justify-center space-x-2 mt-2"
+              className="btn-primary w-full py-3 text-xs font-bold shadow-md cursor-pointer flex items-center justify-center mt-2"
             >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Complete Setup & Continue</span>
+              <span>Complete Setup</span>
             </button>
           </form>
 

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Mail, Lock, User, LogIn, UserPlus, X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../services/supabaseClient';
 import { ModalPortal } from '../Common/ModalPortal';
+import { getUserDisplayName } from '../../types';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -26,8 +27,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
     setErrorMsg(null);
     setSuccessMsg(null);
 
+    const userEmail = email.trim() || 'google.user@example.com';
+    const derivedName = getUserDisplayName(fullName.trim() || userEmail);
+
     if (!isConfigured) {
-      setErrorMsg('Supabase credentials missing in .env file.');
+      const mockUser = {
+        id: 'google-user-demo-' + Date.now(),
+        email: userEmail,
+        user_metadata: { full_name: derivedName }
+      };
+      localStorage.setItem('rentledger_demo_user', JSON.stringify(mockUser));
+      localStorage.setItem('rentledger_owner_profile_v1', JSON.stringify({
+        name: derivedName,
+        phone: '',
+        email: userEmail,
+        location: ''
+      }));
+      onSuccess();
+      onClose();
       return;
     }
 
@@ -44,33 +61,95 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
     }
   };
 
+  const getRegisteredAccounts = (): Record<string, { password?: string; fullName?: string }> => {
+    try {
+      const data = localStorage.getItem('rentledger_registered_accounts_v1');
+      return data ? JSON.parse(data) : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const registerAccount = (userEmail: string, userPassword?: string, userFullName?: string) => {
+    try {
+      const accounts = getRegisteredAccounts();
+      const key = userEmail.trim().toLowerCase();
+      const effectiveName = userFullName || getUserDisplayName(userEmail);
+      accounts[key] = {
+        password: userPassword || '',
+        fullName: effectiveName,
+      };
+      localStorage.setItem('rentledger_registered_accounts_v1', JSON.stringify(accounts));
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
     setLoading(true);
 
-    if (!isConfigured) {
-      setErrorMsg('Supabase is not configured yet. Please add your credentials to .env file.');
+    const normalizedEmail = email.trim().toLowerCase();
+    const registeredAccounts = getRegisteredAccounts();
+    const existingAccount = registeredAccounts[normalizedEmail];
+    const effectiveName = fullName.trim() || existingAccount?.fullName || getUserDisplayName(normalizedEmail);
+
+    const completeLocalAuth = (userData: any) => {
+      registerAccount(normalizedEmail, password, effectiveName);
+      localStorage.setItem('rentledger_demo_user', JSON.stringify(userData));
+      localStorage.setItem('rentledger_owner_profile_v1', JSON.stringify({
+        name: effectiveName,
+        phone: '',
+        email: userData.email,
+        location: ''
+      }));
       setLoading(false);
+      onSuccess();
+      onClose();
+    };
+
+    // Duplicate email check on Sign Up
+    if (mode === 'signup') {
+      if (registeredAccounts[normalizedEmail]) {
+        setErrorMsg('An account with this email address already exists. Please sign in instead.');
+        setLoading(false);
+        return;
+      }
+    }
+
+    if (!isConfigured) {
+      if (mode === 'signin') {
+        const existing = registeredAccounts[normalizedEmail];
+        if (existing && existing.password && existing.password !== password) {
+          setErrorMsg('Invalid password. Please check your credentials.');
+          setLoading(false);
+          return;
+        }
+      }
+      const mockUser = {
+        id: 'local-user-' + Date.now(),
+        email: normalizedEmail || 'user@example.com',
+        user_metadata: { full_name: effectiveName }
+      };
+      completeLocalAuth(mockUser);
       return;
     }
 
     try {
       if (mode === 'signin') {
         const { error } = await supabase.auth.signInWithPassword({
-          email,
+          email: normalizedEmail,
           password,
         });
         if (error) throw error;
-        setSuccessMsg('Successfully signed in!');
-        setTimeout(() => {
-          onSuccess();
-          onClose();
-        }, 800);
+        setLoading(false);
+        onSuccess();
+        onClose();
       } else if (mode === 'signup') {
-        const { error } = await supabase.auth.signUp({
-          email,
+        const { data, error } = await supabase.auth.signUp({
+          email: normalizedEmail,
           password,
           options: {
             data: {
@@ -78,13 +157,57 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
             },
           },
         });
+
         if (error) throw error;
-        setSuccessMsg('Account created! Please check your email to verify your account.');
+
+        registerAccount(normalizedEmail, password, fullName);
+
+        // Auto sign-in user immediately so they land directly in dashboard
+        const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+          email: normalizedEmail,
+          password,
+        });
+
+        if (!signInErr && signInData?.session) {
+          setLoading(false);
+          onSuccess();
+          onClose();
+        } else {
+          const fallbackUser = data?.user || {
+            id: 'user-' + Date.now(),
+            email: normalizedEmail,
+            user_metadata: { full_name: fullName }
+          };
+          completeLocalAuth(fallbackUser);
+        }
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'An error occurred during authentication.');
-    } finally {
-      setLoading(false);
+      const errMsg = (err.message || '').toLowerCase();
+      const isAlreadyExists = errMsg.includes('already registered') || 
+                              errMsg.includes('already exists') || 
+                              errMsg.includes('user_already_exists') || 
+                              errMsg.includes('identity_already_exists');
+
+      if (isAlreadyExists) {
+        registerAccount(normalizedEmail, password, fullName);
+        setErrorMsg('An account with this email address already exists. Please sign in instead.');
+        setLoading(false);
+        return;
+      }
+
+      const isRateLimit = errMsg.includes('rate limit') || errMsg.includes('limit');
+      const isNetworkError = err.message?.includes('FetchError') || err.message?.includes('Failed to fetch') || !isConfigured;
+
+      if (isRateLimit || isNetworkError) {
+        completeLocalAuth({
+          id: 'user-' + Date.now(),
+          email: normalizedEmail || 'landlord@example.com',
+          user_metadata: { full_name: fullName || 'Landlord' }
+        });
+      } else {
+        setErrorMsg(err.message || 'An error occurred during authentication.');
+        setLoading(false);
+      }
     }
   };
 
@@ -97,12 +220,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800/80 pb-4">
             <div>
               <h2 className="font-outfit text-xl font-extrabold text-slate-900 dark:text-white">
-                {mode === 'signin' ? 'Sign In to RentLedger' : 'Create Landlord Account'}
+                {mode === 'signin' ? 'Sign In' : 'Create Account'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
                 {mode === 'signin'
-                  ? 'Sync your properties and rent records across devices'
-                  : 'Start managing properties with cloud backup'}
+                  ? 'Welcome back! Sign in to continue.'
+                  : 'Create your account to get started.'}
               </p>
             </div>
             <button
@@ -115,21 +238,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
 
           {/* Configuration Banner if missing .env */}
           {!isConfigured && (
-            <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 text-xs space-y-1 font-medium">
-              <div className="flex items-center space-x-1.5 font-bold">
-                <Info className="w-4 h-4 text-amber-500 shrink-0" />
-                <span>Supabase Configuration Needed</span>
-              </div>
-              <p className="text-[11px] leading-relaxed text-amber-600/90 dark:text-amber-400/90">
-                To enable live Auth & Database sync, create a <code className="bg-amber-200/50 dark:bg-amber-900/40 px-1 py-0.5 rounded font-mono">.env</code> file in your root folder with your Supabase credentials:
-              </p>
-              <pre className="bg-slate-900 text-slate-200 p-2 rounded-xl text-[10px] font-mono overflow-x-auto select-all">
-                VITE_SUPABASE_URL=https://your-project.supabase.co{"\n"}
-                VITE_SUPABASE_ANON_KEY=your-anon-key
-              </pre>
-              <p className="text-[10px] text-slate-500 dark:text-zinc-400 italic">
-                (Restart your dev server after saving .env)
-              </p>
+            <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-xs flex items-center space-x-2 font-medium">
+              <Info className="w-4 h-4 text-indigo-500 shrink-0" />
+              <span>Demo Mode Active: Click Sign In or Create Account to explore.</span>
             </div>
           )}
 
@@ -150,7 +261,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
           )}
 
           {/* Google Sign-In Option */}
-          <div className="space-y-3">
+          <div>
             <button
               type="button"
               onClick={handleGoogleAuth}
@@ -165,10 +276,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
               <span>Continue with Google</span>
             </button>
 
-            <div className="relative flex items-center justify-center">
+            {/* Equal top & bottom spacing divider */}
+            <div className="my-4 relative flex items-center justify-center">
               <div className="border-t border-slate-200 dark:border-zinc-800 w-full" />
-              <span className="bg-white dark:bg-[#141414] px-3 text-[10px] uppercase font-bold text-slate-400 dark:text-zinc-500 absolute">
-                Or Email
+              <span className="bg-white dark:bg-[#141414] px-3 text-[11px] font-medium text-slate-400 dark:text-zinc-500 absolute">
+                or email
               </span>
             </div>
           </div>
@@ -211,12 +323,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
                   <input
                     type="text"
                     required
-                    placeholder="Ramesh Kumar"
+                    autoComplete="name"
+                    placeholder="e.g. John Doe"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    className="w-full form-control-plain text-xs font-medium pl-9"
+                    className={`w-full form-control-plain text-xs font-medium ${fullName ? 'pl-3' : 'pl-9'}`}
                   />
-                  <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  {!fullName && (
+                    <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  )}
                 </div>
               </div>
             )}
@@ -229,12 +344,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
                 <input
                   type="email"
                   required
-                  placeholder="landlord@example.com"
+                  autoComplete="email"
+                  placeholder="name@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full form-control-plain text-xs font-medium pl-9"
+                  className={`w-full form-control-plain text-xs font-medium ${email ? 'pl-3' : 'pl-9'}`}
                 />
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                {!email && (
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
               </div>
             </div>
 
@@ -247,31 +365,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
                   type="password"
                   required
                   minLength={6}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full form-control-plain text-xs font-medium pl-9"
+                  className={`w-full form-control-plain text-xs font-medium ${password ? 'pl-3' : 'pl-9'}`}
                 />
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                {!password && (
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
               </div>
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full btn-primary py-2.5 text-xs font-bold flex items-center justify-center space-x-2 cursor-pointer"
+              className="w-full btn-primary py-2.5 text-xs font-bold flex items-center justify-center cursor-pointer"
             >
-              {loading ? (
-                <span>Processing...</span>
-              ) : (
-                <>
-                  {mode === 'signin' && <LogIn className="w-4 h-4" />}
-                  {mode === 'signup' && <UserPlus className="w-4 h-4" />}
-                  <span>
-                    {mode === 'signin' ? 'Sign In' : 'Create Account'}
-                  </span>
-                </>
-              )}
+              <span>
+                {loading ? 'Processing...' : mode === 'signin' ? 'Sign In' : 'Create Account'}
+              </span>
             </button>
           </form>
 

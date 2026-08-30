@@ -146,34 +146,73 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioContextClass) return;
       const ctx = new AudioContextClass();
+      const now = ctx.currentTime;
 
-      // Tone 1: High metallic B5 -> E6 chime
+      // 1. High Metallic Coin Clink 1 (B5 -> E6)
       const osc1 = ctx.createOscillator();
       const gain1 = ctx.createGain();
       osc1.type = 'sine';
-      osc1.frequency.setValueAtTime(987.77, ctx.currentTime);
-      osc1.frequency.exponentialRampToValueAtTime(1318.51, ctx.currentTime + 0.08);
-      gain1.gain.setValueAtTime(0.35, ctx.currentTime);
-      gain1.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
+      osc1.frequency.setValueAtTime(987.77, now);
+      osc1.frequency.exponentialRampToValueAtTime(1318.51, now + 0.08);
+      gain1.gain.setValueAtTime(0.4, now);
+      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
 
       osc1.connect(gain1);
       gain1.connect(ctx.destination);
-      osc1.start(ctx.currentTime);
-      osc1.stop(ctx.currentTime + 0.35);
+      osc1.start(now);
+      osc1.stop(now + 0.35);
 
-      // Tone 2: Metallic ring E6 -> E7
+      // 2. High Metallic Coin Clink 2 (E6 -> B6 - Super Coin "Cha-Ching")
       const osc2 = ctx.createOscillator();
       const gain2 = ctx.createGain();
       osc2.type = 'triangle';
-      osc2.frequency.setValueAtTime(1760, ctx.currentTime + 0.06);
-      osc2.frequency.exponentialRampToValueAtTime(2637.02, ctx.currentTime + 0.25);
-      gain2.gain.setValueAtTime(0.3, ctx.currentTime + 0.06);
-      gain2.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+      osc2.frequency.setValueAtTime(1318.51, now + 0.08);
+      osc2.frequency.exponentialRampToValueAtTime(1975.53, now + 0.22);
+      gain2.gain.setValueAtTime(0.45, now + 0.08);
+      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
 
       osc2.connect(gain2);
       gain2.connect(ctx.destination);
-      osc2.start(ctx.currentTime + 0.06);
-      osc2.stop(ctx.currentTime + 0.4);
+      osc2.start(now + 0.08);
+      osc2.stop(now + 0.45);
+
+      // 3. Metallic Coin Resonance Overtone (F#7 Shimmer)
+      const osc3 = ctx.createOscillator();
+      const gain3 = ctx.createGain();
+      osc3.type = 'sine';
+      osc3.frequency.setValueAtTime(2959.96, now + 0.08);
+      gain3.gain.setValueAtTime(0.15, now + 0.08);
+      gain3.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+
+      osc3.connect(gain3);
+      gain3.connect(ctx.destination);
+      osc3.start(now + 0.08);
+      osc3.stop(now + 0.5);
+
+      // 4. Subtle Cash Drawer Latch Click (Filtered White Noise)
+      const bufferSize = ctx.sampleRate * 0.04;
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 3500;
+      filter.Q.value = 3;
+
+      const noiseGain = ctx.createGain();
+      noiseGain.gain.setValueAtTime(0.1, now);
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+
+      noise.connect(filter);
+      filter.connect(noiseGain);
+      noiseGain.connect(ctx.destination);
+      noise.start(now);
+      noise.stop(now + 0.04);
     } catch (err) {
       console.warn('AudioContext coin sound error:', err);
     }
@@ -241,9 +280,9 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
           <div className="px-6 py-4 border-b border-slate-100 dark:border-zinc-800/80 flex items-center justify-between shrink-0">
             <div>
               <h2 className="font-outfit text-lg font-bold text-slate-900 dark:text-white">
-                {initialPayment ? 'Edit Rent Record' : 'Record Rent Received'}
+                {initialPayment ? 'Edit Payment' : 'Record Payment'}
               </h2>
-              <p className="text-xs text-slate-400 dark:text-zinc-500 font-medium">Record monthly rent received into your ledger</p>
+              <p className="text-xs text-slate-400 dark:text-zinc-500 font-medium">Log transactions and auto-generate tenant PDF receipts.</p>
             </div>
             <button
               type="button"
@@ -312,6 +351,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       type="number"
                       disabled
                       readOnly
+                      autoComplete="off"
                       placeholder={isSelectedRoomVacant ? "N/A" : "0.00"}
                       value={isSelectedRoomVacant ? '' : amount}
                       className="w-full form-control-plain pl-8 font-extrabold text-slate-900 dark:text-white opacity-80 bg-slate-100 dark:bg-zinc-900/60 cursor-not-allowed select-none"
@@ -332,6 +372,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     type="date"
                     required={!isSelectedRoomVacant}
                     disabled={isSelectedRoomVacant}
+                    autoComplete="off"
                     value={paymentDate}
                     onChange={(e) => setPaymentDate(e.target.value)}
                     className={`w-full form-control-plain font-semibold text-slate-900 dark:text-white text-xs ${
@@ -381,6 +422,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       type="text"
                       required
                       disabled={isSelectedRoomVacant}
+                      autoComplete="off"
                       placeholder="Enter custom payment method (e.g., Crypto, Direct Deposit)..."
                       value={customPaymentMode}
                       onChange={(e) => setCustomPaymentMode(e.target.value)}
@@ -471,7 +513,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     : ''
                 }`}
               >
-                <span>{initialPayment ? 'Save Record Updates' : 'Confirm & Record Rent'}</span>
+                <span>{initialPayment ? 'Save Changes' : 'Save Payment'}</span>
               </button>
             </div>
 

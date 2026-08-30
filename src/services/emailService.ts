@@ -33,31 +33,31 @@ class EmailService {
     const appUrl = window.location.origin;
     const roleLabel = role === 'editor' ? 'Editor (Read + Write)' : 'Viewer (Read-Only)';
 
-    const subject = `RentLedger: Access Granted for "${houseName}"`;
-    const plainMessage = `Hello,\n\n${ownerEmail} has granted you ${roleLabel} access to the property "${houseName}" on RentLedger.\n\nTo view and manage this property, log in or sign up at ${appUrl} using this email address (${cleanToEmail}). Access will be linked automatically to your account.\n\nBest regards,\nRentLedger Property Management`;
+    const subject = `Invitation to collaborate on RentLedger`;
+    const plainMessage = `Hello,\n\n${ownerEmail} invited you to collaborate on RentLedger.\n\nProperty: ${houseName}\nPermission: ${roleLabel}\nAccount Email: ${cleanToEmail}\n\nSign in with the email above at ${appUrl} to view shared records on your dashboard.\n\nSent securely via RentLedger.`;
 
     const htmlBody = `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 16px;">
-        <h2 style="color: #0f172a; margin-top: 0;">Property Access Granted</h2>
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 16px; background-color: #ffffff;">
+        <h2 style="color: #0f172a; margin-top: 0; font-size: 20px; font-weight: 700;">Property Invitation</h2>
         <p style="color: #475569; font-size: 14px; line-height: 1.5;">Hello,</p>
         <p style="color: #475569; font-size: 14px; line-height: 1.5;">
-          <strong>${ownerEmail}</strong> has granted you <strong>${roleLabel}</strong> access to the property <strong>"${houseName}"</strong> on RentLedger.
+          <strong>${ownerEmail}</strong> invited you to collaborate on RentLedger.
         </p>
-        <div style="background-color: #f8fafc; padding: 15px; border-radius: 8px; margin: 20px 0; border: 1px solid #cbd5e1;">
+        <div style="background-color: #f8fafc; padding: 16px; border-radius: 12px; margin: 20px 0; border: 1px solid #e2e8f0;">
           <p style="margin: 0; font-size: 13px; color: #334155;"><strong>Property:</strong> ${houseName}</p>
-          <p style="margin: 5px 0 0 0; font-size: 13px; color: #334155;"><strong>Role Granted:</strong> ${roleLabel}</p>
-          <p style="margin: 5px 0 0 0; font-size: 13px; color: #334155;"><strong>Associated Email:</strong> ${cleanToEmail}</p>
+          <p style="margin: 6px 0 0 0; font-size: 13px; color: #334155;"><strong>Permission:</strong> ${roleLabel}</p>
+          <p style="margin: 6px 0 0 0; font-size: 13px; color: #334155;"><strong>Account Email:</strong> ${cleanToEmail}</p>
         </div>
         <p style="color: #475569; font-size: 14px; line-height: 1.5;">
-          To view and manage this property, please log in or sign up using this same email address (<strong>${cleanToEmail}</strong>). Access will be linked automatically to your account.
+          Sign in with the email above to view shared records on your dashboard.
         </p>
-        <div style="margin-top: 25px;">
-          <a href="${appUrl}" style="background-color: #0f172a; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">
-            Access RentLedger Property
+        <div style="margin-top: 24px;">
+          <a href="${appUrl}" style="background-color: #0f172a; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: 700; font-size: 14px; display: inline-block;">
+            Open Dashboard
           </a>
         </div>
         <hr style="border: none; border-top: 1px solid #e2e8f0; margin-top: 30px;" />
-        <p style="color: #94a3b8; font-size: 12px;">This is an automated notification sent by RentLedger Property Management.</p>
+        <p style="color: #94a3b8; font-size: 12px; margin: 0;">Sent securely via RentLedger.</p>
       </div>
     `;
 

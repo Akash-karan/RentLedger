@@ -143,7 +143,7 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
             Payment History
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
-            Full transaction records ({filteredPayments.length} of {payments.length} transactions)
+            Filter transactions, issue PDF receipts, and export CSV logs.
           </p>
         </div>
 
@@ -152,7 +152,7 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
           className="btn-primary text-xs sm:text-sm font-semibold py-2.5 px-4 rounded-xl flex items-center space-x-2 shadow-sm cursor-pointer self-start sm:self-auto"
         >
           <FileSpreadsheet className="w-4 h-4 stroke-[2.5]" />
-          <span>Export Excel / CSV ({filteredPayments.length})</span>
+          <span>Export CSV ({filteredPayments.length})</span>
         </button>
       </div>
 
@@ -266,8 +266,12 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
       {/* Ledger Table */}
       <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden shadow-sm">
         {filteredPayments.length === 0 ? (
-          <div className="p-12 text-center bg-white dark:bg-[#141414]">
-            <FolderOpen className="w-12 h-12 mx-auto mb-3 opacity-40 text-slate-400 dark:text-zinc-500 stroke-[1.5]" />
+          <div className="p-12 text-center bg-white dark:bg-[#141414] flex flex-col items-center justify-center">
+            <img 
+              src="/Record.png" 
+              alt="No records" 
+              className="w-[120px] h-[120px] object-contain mx-auto mb-1"
+            />
             <h3 className="font-outfit text-lg font-bold text-slate-800 dark:text-zinc-200">No Records Found</h3>
             <p className="text-sm text-slate-400 dark:text-zinc-500 mt-1 max-w-sm mx-auto font-medium">
               No rent records match your selected filter criteria.

@@ -142,3 +142,75 @@ export interface ImportExportData {
   payments: Payment[];
   currencySymbol: CurrencySymbol;
 }
+
+export const extractUserFullName = (user: any): string => {
+  if (!user) return '';
+
+  const meta = user.user_metadata || user.raw_user_meta_data || {};
+  if (meta.full_name && typeof meta.full_name === 'string' && meta.full_name.trim()) {
+    return meta.full_name.trim();
+  }
+  if (meta.name && typeof meta.name === 'string' && meta.name.trim()) {
+    return meta.name.trim();
+  }
+  if (meta.given_name || meta.first_name) {
+    const fn = meta.given_name || meta.first_name || '';
+    const ln = meta.family_name || meta.last_name || '';
+    const combined = `${fn} ${ln}`.trim();
+    if (combined) return combined;
+  }
+  if (Array.isArray(user.identities)) {
+    for (const identity of user.identities) {
+      const idData = identity.identity_data || {};
+      if (idData.full_name && typeof idData.full_name === 'string' && idData.full_name.trim()) {
+        return idData.full_name.trim();
+      }
+      if (idData.name && typeof idData.name === 'string' && idData.name.trim()) {
+        return idData.name.trim();
+      }
+    }
+  }
+  return '';
+};
+
+export const getUserDisplayName = (user: any): string => {
+  if (!user) return 'User';
+
+  if (typeof user === 'string') {
+    try {
+      const savedProfile = localStorage.getItem('rentledger_owner_profile_v1');
+      if (savedProfile) {
+        const parsed = JSON.parse(savedProfile);
+        if (parsed.name && parsed.name.trim() && parsed.name !== 'User') {
+          return parsed.name.trim();
+        }
+      }
+      const registered = localStorage.getItem('rentledger_registered_accounts_v1');
+      if (registered) {
+        const parsed = JSON.parse(registered);
+        const acc = parsed[user.trim().toLowerCase()];
+        if (acc?.fullName && acc.fullName.trim()) {
+          return acc.fullName.trim();
+        }
+      }
+    } catch {}
+
+    if (user.includes('@')) {
+      const localPart = user.split('@')[0];
+      const words = localPart.replace(/[._\-+]/g, ' ').split(' ').filter(Boolean);
+      if (words.length > 0) {
+        return words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+      }
+    }
+    return user;
+  }
+
+  const extracted = extractUserFullName(user);
+  if (extracted) return extracted;
+
+  if (user.email && typeof user.email === 'string') {
+    return getUserDisplayName(user.email);
+  }
+
+  return 'User';
+};

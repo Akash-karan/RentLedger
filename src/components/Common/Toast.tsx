@@ -1,51 +1,116 @@
-import React, { useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CheckCircle2, AlertCircle, X } from 'lucide-react';
+import { ModalPortal } from './ModalPortal';
 
+export interface ToastItem {
+  id: string;
+  title: string;
+  type?: 'success' | 'error' | 'info';
+}
+
+type ToastListener = (toasts: ToastItem[]) => void;
+
+class ToastManager {
+  private toasts: ToastItem[] = [];
+  private listeners: Set<ToastListener> = new Set();
+
+  public subscribe(listener: ToastListener) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notify() {
+    this.listeners.forEach((l) => l([...this.toasts]));
+  }
+
+  /**
+   * Imperative API to show a toast message from anywhere in the app
+   * Usage: toast.show('Property created'); or toast.add({ title: 'Property created' });
+   */
+  public show(title: string, type: 'success' | 'error' | 'info' = 'success', duration = 2500) {
+    const id = Math.random().toString(36).substring(2, 9);
+    const item: ToastItem = { id, title, type };
+    this.toasts = [item]; // Single active top-right toast
+    this.notify();
+
+    setTimeout(() => {
+      this.dismiss(id);
+    }, duration);
+  }
+
+  public add(options: { title: string; type?: 'success' | 'error' | 'info'; duration?: number }) {
+    this.show(options.title, options.type || 'success', options.duration || 2500);
+  }
+
+  public dismiss(id: string) {
+    this.toasts = this.toasts.filter((t) => t.id !== id);
+    this.notify();
+  }
+}
+
+export const toast = new ToastManager();
+
+export const Toaster: React.FC = () => {
+  const [items, setItems] = useState<ToastItem[]>([]);
+
+  useEffect(() => {
+    return toast.subscribe(setItems);
+  }, []);
+
+  if (items.length === 0) return null;
+
+  return (
+    <ModalPortal>
+      <div className="fixed top-20 right-6 z-50 animate-fadeIn pointer-events-auto space-y-2 w-80 max-w-sm">
+        {items.map((item) => (
+          <div
+            key={item.id}
+            className={`p-4 rounded-2xl shadow-xl border backdrop-blur-md flex items-center justify-between space-x-3 transition-all ${
+              item.type === 'error'
+                ? 'bg-rose-950/95 text-white border-rose-800'
+                : 'bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 border-slate-200 dark:border-zinc-800 shadow-slate-900/10'
+            }`}
+          >
+            <div className="flex items-center space-x-3 min-w-0 flex-1">
+              {item.type === 'error' ? (
+                <AlertCircle className="w-5 h-5 text-rose-500 shrink-0" />
+              ) : (
+                <div className="w-6 h-6 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+              )}
+              <span className="text-xs font-bold font-outfit tracking-wide truncate">{item.title}</span>
+            </div>
+
+            <button
+              onClick={() => toast.dismiss(item.id)}
+              className="p-1 rounded-lg text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </ModalPortal>
+  );
+};
+
+// Legacy compatibility exports
 export interface ToastState {
-  type: 'success' | 'error';
+  type: 'success' | 'error' | 'info';
   message: string;
 }
 
-interface ToastProps {
-  toast: ToastState | null;
-  onClose: () => void;
-}
-
-export const Toast: React.FC<ToastProps> = ({ toast, onClose }) => {
+export const Toast: React.FC<{ message?: string | null; toast?: ToastState | null; onClose: () => void }> = ({ message, toast: legacyToast, onClose }) => {
+  const msg = message || legacyToast?.message;
   useEffect(() => {
-    if (toast) {
-      const timer = setTimeout(() => {
-        onClose();
-      }, 3000);
-      return () => clearTimeout(timer);
+    if (msg) {
+      toast.show(msg, legacyToast?.type || 'success');
+      onClose();
     }
-  }, [toast, onClose]);
+  }, [msg, legacyToast, onClose]);
 
-  if (!toast) return null;
-
-  return (
-    <div className="fixed top-5 right-5 z-[9999] max-w-sm w-full animate-slide-in-right pointer-events-auto">
-      <div className={`p-3.5 rounded-2xl border shadow-2xl flex items-center justify-between space-x-3 text-xs font-semibold backdrop-blur-md transition-all ${
-        toast.type === 'success'
-          ? 'bg-slate-900/95 dark:bg-zinc-100/95 text-white dark:text-zinc-950 border-slate-800 dark:border-zinc-200'
-          : 'bg-rose-900/95 text-white border-rose-800'
-      }`}>
-        <div className="flex items-center space-x-2.5 truncate">
-          {toast.type === 'success' ? (
-            <CheckCircle2 className="w-4.5 h-4.5 text-emerald-400 dark:text-emerald-600 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4.5 h-4.5 text-rose-400 shrink-0" />
-          )}
-          <span className="truncate">{toast.message}</span>
-        </div>
-        <button
-          onClick={onClose}
-          className="p-1 rounded-lg hover:bg-white/10 dark:hover:bg-black/10 transition-colors shrink-0 cursor-pointer"
-          title="Dismiss"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
-      </div>
-    </div>
-  );
+  return null;
 };

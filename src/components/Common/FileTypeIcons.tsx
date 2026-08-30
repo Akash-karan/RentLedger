@@ -4,7 +4,7 @@ interface IconProps {
   className?: string;
 }
 
-export const PdfIconSVG: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+export const PdfIconSVG: React.FC<IconProps> = ({ className = 'w-10 h-10' }) => (
   <svg className={className} viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path
       d="M12 6H24L30 12V32C30 33.1046 29.1046 34 28 34H12C10.8954 34 10 33.1046 10 32V8C10 6.89543 10.8954 6 12 6Z"
@@ -25,7 +25,7 @@ export const PdfIconSVG: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
   </svg>
 );
 
-export const JpgIconSVG: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+export const JpgIconSVG: React.FC<IconProps> = ({ className = 'w-10 h-10' }) => (
   <svg className={className} viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path
       d="M12 6H24L30 12V32C30 33.1046 29.1046 34 28 34H12C10.8954 34 10 33.1046 10 32V8C10 6.89543 10.8954 6 12 6Z"
@@ -46,7 +46,7 @@ export const JpgIconSVG: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
   </svg>
 );
 
-export const PngIconSVG: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+export const PngIconSVG: React.FC<IconProps> = ({ className = 'w-10 h-10' }) => (
   <svg className={className} viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path
       d="M12 6H24L30 12V32C30 33.1046 29.1046 34 28 34H12C10.8954 34 10 33.1046 10 32V8C10 6.89543 10.8954 6 12 6Z"

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { storageService } from '../../services/storageService';
 import { Toast, ToastState } from '../Common/Toast';
+import { getUserDisplayName } from '../../types';
 
 interface OwnerProfile {
   name: string;
@@ -50,21 +51,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       const saved = localStorage.getItem(PROFILE_STORAGE_KEY);
       const parsed = saved ? JSON.parse(saved) : {};
+      const fallbackName = getUserDisplayName(userEmail);
       return {
-        name: parsed.name || '',
+        name: parsed.name || fallbackName,
         phone: parsed.phone || '',
         email: userEmail || parsed.email || '',
         location: parsed.location || '',
       };
     } catch {
-      return { name: '', phone: '', email: userEmail || '', location: '' };
+      return { name: getUserDisplayName(userEmail), phone: '', email: userEmail || '', location: '' };
     }
   });
 
   // Sync profile.email & profile.name if user logs in
   useEffect(() => {
-    if (userEmail && !profile.email) {
-      setProfile(prev => ({ ...prev, email: userEmail }));
+    if (userEmail) {
+      setProfile(prev => ({
+        ...prev,
+        email: userEmail,
+        name: prev.name || getUserDisplayName(userEmail),
+      }));
     }
   }, [userEmail]);
 
@@ -75,9 +81,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       try {
         localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
         setIsEditing(false);
-        setToast({ type: 'success', message: 'Profile updated successfully.' });
+        setToast({ type: 'success', message: 'Profile updated' });
       } catch {
-        setToast({ type: 'error', message: 'Failed to update profile.' });
+        setToast({ type: 'error', message: 'Update failed' });
       }
     } else {
       // Enable editing
@@ -98,7 +104,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     a.click();
     URL.revokeObjectURL(url);
 
-    setToast({ type: 'success', message: 'JSON backup exported successfully.' });
+    setToast({ type: 'success', message: 'Backup exported' });
   };
 
   const handleExportCSV = () => {
@@ -111,7 +117,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     a.click();
     URL.revokeObjectURL(url);
 
-    setToast({ type: 'success', message: 'Ledger CSV exported successfully.' });
+    setToast({ type: 'success', message: 'CSV exported' });
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -123,10 +129,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       const content = event.target?.result as string;
       const res = storageService.importJSON(content);
       if (res.success) {
-        setToast({ type: 'success', message: res.message });
+        setToast({ type: 'success', message: 'Backup restored' });
         onRefreshData();
       } else {
-        setToast({ type: 'error', message: res.message });
+        setToast({ type: 'error', message: 'Import failed' });
       }
     };
     reader.readAsText(file);
@@ -143,10 +149,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="font-outfit text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              Profile & Settings
+              Account Settings
             </h1>
             <p className="text-sm text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
-              Manage your personal owner profile and data exports
+              Configure owner credentials, export transaction ledgers, and manage backups.
             </p>
           </div>
 
@@ -173,10 +179,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800/80 pb-4">
             <div>
               <h2 className="font-outfit text-base font-bold text-slate-900 dark:text-white">
-                Personal Profile Details
+                Owner Profile
               </h2>
               <p className="text-xs text-slate-400 dark:text-zinc-500 font-medium mt-0.5">
-                Your landlord contact information
+                Contact details printed on PDF receipts.
               </p>
             </div>
             <button
@@ -204,6 +210,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <input
                     ref={nameInputRef}
                     type="text"
+                    autoComplete="name"
                     disabled={!isEditing}
                     placeholder="Ramesh Kumar"
                     value={profile.name}
@@ -225,6 +232,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="relative">
                   <input
                     type="email"
+                    autoComplete="email"
                     disabled={!isEditing}
                     placeholder="owner@example.com"
                     value={profile.email}
@@ -245,7 +253,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </label>
                 <div className="relative">
                   <input
-                    type="text"
+                    type="tel"
+                    autoComplete="tel"
                     disabled={!isEditing}
                     placeholder="+91 98765 43210"
                     value={profile.phone}
@@ -267,6 +276,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="relative">
                   <input
                     type="text"
+                    autoComplete="street-address"
                     disabled={!isEditing}
                     placeholder="Chennai, Tamil Nadu"
                     value={profile.location}
@@ -291,7 +301,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Data Backup & Export
             </h2>
             <p className="text-xs text-slate-400 dark:text-zinc-500 font-medium mt-0.5">
-              Export offline copies or restore your JSON backup file
+              Download CSV ledgers or restore JSON backups.
             </p>
           </div>
 

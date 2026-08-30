@@ -71,10 +71,10 @@ export const ManageSharesModal: React.FC<ManageSharesModalProps> = ({
               </div>
               <div>
                 <h2 className="font-outfit text-lg font-bold text-slate-900 dark:text-white">
-                  Manage Property Access & Shares
+                  Collaborators
                 </h2>
                 <p className="text-xs text-slate-400 dark:text-zinc-500 font-medium">
-                  View active team members, pending invites, and permissions
+                  Review team permissions and revoke access when necessary.
                 </p>
               </div>
             </div>

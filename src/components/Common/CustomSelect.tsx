@@ -52,7 +52,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
             : 'border-slate-300 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-zinc-400 cursor-pointer overflow-hidden'
         }`}
       >
-        <span className="truncate pr-2 font-medium text-xs sm:text-sm max-w-full">
+        <span className="truncate pr-2 font-semibold text-xs max-w-full">
           {selectedOption ? selectedOption.label : placeholder}
         </span>
         <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`} />

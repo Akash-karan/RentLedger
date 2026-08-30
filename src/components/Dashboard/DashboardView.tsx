@@ -19,6 +19,7 @@ import {
 import { House, Payment, PaymentStatus, CurrencySymbol, AnalyticsSummary, getHouseMonthlyRent } from '../../types';
 import { formatDueDate, formatReadableDate } from '../../utils/dateUtils';
 import { currencyService } from '../../services/currencyService';
+import { storageService } from '../../services/storageService';
 
 interface DashboardViewProps {
   houses: House[];
@@ -50,9 +51,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return `${occupiedCount} out of ${totalRooms} occupied`;
   };
 
-  // Map houses and calculate status for each house
-  const houseStatusMap = houses.map(house => {
-    const currentMonthPayments = payments.filter(p => {
+  // Map houses and calculate status for each house (with instant storage fallback to prevent empty flicker on tab changes)
+  const effectiveHouses = (houses && houses.length > 0) ? houses : storageService.getHouses();
+  const effectivePayments = (payments && payments.length > 0) ? payments : storageService.getPayments();
+
+  const houseStatusMap = effectiveHouses.map(house => {
+    const currentMonthPayments = effectivePayments.filter(p => {
       const d = new Date(p.paymentDate);
       const now = new Date();
       return p.houseId === house.id && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
@@ -89,10 +93,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   });
 
   const visibleRecentCount = houseStatusMap.length > 0 ? houseStatusMap.length : 4;
-  const recentPayments = [...payments]
+  const recentPayments = [...effectivePayments]
     .sort((a, b) => b.paymentDate.localeCompare(a.paymentDate));
 
-  const houseNameMap = new Map(houses.map(h => [h.id, h]));
+  const houseNameMap = new Map(effectiveHouses.map(h => [h.id, h]));
 
   return (
     <div className="space-y-6 pb-12">
@@ -100,9 +104,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Header Banner - Dashboard Hero Section */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 dark:bg-[#121212] p-6 sm:p-7 rounded-2xl border border-slate-800 dark:border-zinc-800 shadow-xl text-white">
         <div>
-          <h1 className="font-outfit text-2xl sm:text-3xl font-extrabold tracking-tight">RentLedger Dashboard</h1>
+          <h1 className="font-outfit text-2xl sm:text-3xl font-extrabold tracking-tight">Dashboard</h1>
           <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-            Overview of your rental income, collection status, and recent transactions.
+            Real-time collection status, revenue metrics, and quick actions.
           </p>
         </div>
         <div className="flex items-center space-x-3">
@@ -191,24 +195,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Main Content Split Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         
-        {/* Left 2 Cols: Current Month Property Rent Status */}
-        <div className="lg:col-span-2 space-y-4">
-          <div className="flex items-center justify-between">
+        {/* Left 2 Cols: Current Month Property Rent Status (Sticky Top Section) */}
+        <div className="lg:col-span-2 space-y-4 flex flex-col self-start lg:sticky lg:top-[80px] z-10">
+          <div className="flex items-center justify-between shrink-0 bg-slate-50/90 dark:bg-[#0a0a0a]/90 backdrop-blur-md py-1">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white">Property Rent Status</h2>
             </div>
             <button
               onClick={() => onNavigateTab('houses')}
-              className="flex items-center text-xs font-medium text-indigo-600 dark:text-zinc-300 hover:underline"
+              className="flex items-center text-xs font-medium text-indigo-600 dark:text-zinc-300 hover:underline cursor-pointer"
             >
               Manage Properties <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
             </button>
           </div>
 
-          <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm">
+          <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm flex-1 flex flex-col justify-start">
             {houseStatusMap.length === 0 ? (
-              <div className="p-8 text-center text-slate-500 dark:text-zinc-400 font-medium">
-                <Building2 className="w-10 h-10 mx-auto mb-2 opacity-40 text-slate-400 dark:text-zinc-500" />
+              <div className="p-8 text-center text-slate-500 dark:text-zinc-400 font-medium flex flex-col items-center justify-center py-12">
+                <img 
+                  src="/Light 1.png" 
+                  alt="No properties" 
+                  className="w-[120px] h-[120px] object-contain mx-auto mb-1"
+                />
                 <p className="text-xs sm:text-sm text-slate-400 dark:text-zinc-500 font-medium">No properties added yet</p>
               </div>
             ) : (
@@ -279,8 +287,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Right Col: Recent Records Feed */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
+        <div className="space-y-4 flex flex-col">
+          <div className="flex items-center justify-between shrink-0">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white">Recent Records</h2>
             </div>
@@ -292,10 +300,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           </div>
 
-          <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-zinc-800 rounded-2xl p-4 shadow-sm space-y-2.5">
+          <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-zinc-800 rounded-2xl p-4 shadow-sm space-y-2.5 flex-1 flex flex-col justify-center">
             {recentPayments.length === 0 ? (
-              <div className="p-8 text-center text-slate-500 dark:text-zinc-400 font-medium">
-                <FolderOpen className="w-10 h-10 mx-auto mb-2 opacity-40 text-slate-400 dark:text-zinc-500 stroke-[1.5]" />
+              <div className="p-8 text-center text-slate-500 dark:text-zinc-400 font-medium my-auto flex flex-col items-center justify-center">
+                <img 
+                  src="/Record.png" 
+                  alt="No records" 
+                  className="w-[120px] h-[120px] object-contain mx-auto mb-1"
+                />
                 <p className="text-xs sm:text-sm text-slate-400 dark:text-zinc-500 font-medium">No records added yet</p>
               </div>
             ) : (

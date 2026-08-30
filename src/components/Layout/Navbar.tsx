@@ -9,8 +9,6 @@ import {
   Settings, 
   Moon, 
   Sun,
-  User,
-  LogOut,
   ArrowRight
 } from 'lucide-react';
 import { CurrencySymbol } from '../../types';
@@ -23,6 +21,7 @@ interface NavbarProps {
   currency: CurrencySymbol;
   setCurrency: (cur: CurrencySymbol) => void;
   userEmail?: string | null;
+  currentUser?: any;
   onOpenAuth: () => void;
   onSignOut: () => void;
 }
@@ -32,11 +31,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   setActiveTab,
   isDarkMode,
   setIsDarkMode,
-  currency,
-  setCurrency,
   userEmail,
   onOpenAuth,
-  onSignOut,
 }) => {
   const isLandingMode = activeTab === 'landing' || !userEmail;
 
@@ -84,7 +80,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <button
                     key={item.id}
                     onClick={() => setActiveTab(item.id)}
-                    className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all duration-150 ${
+                    className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all duration-150 cursor-pointer ${
                       isActive
                         ? 'bg-white dark:bg-zinc-100 text-slate-900 dark:text-zinc-950 font-bold shadow-sm'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-slate-200/50 dark:hover:bg-zinc-800'
@@ -110,8 +106,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-600" />}
             </button>
 
-            {/* User Auth Buttons / Profile Indicator */}
-            {isLandingMode ? (
+            {isLandingMode && (
               <div className="flex items-center space-x-2">
                 <button
                   onClick={onOpenAuth}
@@ -125,20 +120,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 >
                   <span>Get Started</span>
                   <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center space-x-2">
-                <div className="hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-zinc-900 border border-slate-200/60 dark:border-zinc-800 text-xs font-medium text-slate-700 dark:text-zinc-300">
-                  <User className="w-3.5 h-3.5 text-indigo-500" />
-                  <span className="max-w-[140px] truncate">{userEmail}</span>
-                </div>
-                <button
-                  onClick={onSignOut}
-                  className="h-10 w-10 inline-flex items-center justify-center rounded-xl text-rose-500 hover:bg-rose-500/10 transition-colors border border-rose-500/20 cursor-pointer"
-                  title="Sign Out"
-                >
-                  <LogOut className="w-4 h-4" />
                 </button>
               </div>
             )}

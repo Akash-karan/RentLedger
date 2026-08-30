@@ -19,6 +19,10 @@ import { analyticsService } from './services/analyticsService';
 import { currencyService } from './services/currencyService';
 import { shareService } from './services/shareService';
 
+import { Toaster, toast } from './components/Common/Toast';
+
+import { extractUserFullName } from './types';
+
 const isProfileComplete = (user: any) => {
   if (!user) return false;
   try {
@@ -31,16 +35,53 @@ const isProfileComplete = (user: any) => {
   }
 };
 
-export function App() {
-  const [activeTab, setActiveTab] = useState<string>('landing');
-  const [isDarkMode, setIsDarkMode] = useState<boolean>(true);
-  const [currency, setCurrencyState] = useState<CurrencySymbol>('₹');
+const getInitialUser = (): any => {
+  try {
+    const sbKey = Object.keys(localStorage).find(k => k.startsWith('sb-') && k.endsWith('-auth-token'));
+    if (sbKey) {
+      const raw = localStorage.getItem(sbKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.user) return parsed.user;
+      }
+    }
+    const demo = localStorage.getItem('rentledger_demo_user');
+    if (demo) return JSON.parse(demo);
+  } catch (e) {
+    console.warn('Initial user parse warning:', e);
+  }
+  return null;
+};
 
-  const [houses, setHouses] = useState<House[]>([]);
-  const [payments, setPayments] = useState<Payment[]>([]);
+const getSavedActiveTab = (isLoggedIn: boolean): string => {
+  try {
+    const saved = sessionStorage.getItem('rentledger_active_tab');
+    if (saved && saved !== 'landing') return saved;
+  } catch {}
+  return isLoggedIn ? 'dashboard' : 'landing';
+};
+
+export function App() {
+  const initialUser = useMemo(() => getInitialUser(), []);
+  const [user, setUser] = useState<any>(initialUser);
+  const [activeTab, setActiveTabState] = useState<string>(() => getSavedActiveTab(Boolean(initialUser)));
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(true);
+  const [currency, setCurrencyState] = useState<CurrencySymbol>(() => storageService.getCurrency(initialUser?.email));
+
+  const setActiveTab = (tab: string | ((prev: string) => string)) => {
+    setActiveTabState((prev) => {
+      const nextTab = typeof tab === 'function' ? tab(prev) : tab;
+      try {
+        sessionStorage.setItem('rentledger_active_tab', nextTab);
+      } catch {}
+      return nextTab;
+    });
+  };
+
+  const [houses, setHouses] = useState<House[]>(() => storageService.getHouses(initialUser?.email));
+  const [payments, setPayments] = useState<Payment[]>(() => storageService.getPayments(initialUser?.email));
 
   // Auth State
-  const [user, setUser] = useState<any>(null);
   const [isAuthOpen, setIsAuthOpen] = useState<boolean>(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
 
@@ -61,20 +102,37 @@ export function App() {
     }
   }, []);
 
+  // Helper to sync user profile from Google / OAuth metadata
+  const syncGoogleUserProfile = (currentUser: any) => {
+    if (!currentUser) return;
+    const fullName = extractUserFullName(currentUser);
+    if (fullName) {
+      try {
+        const saved = localStorage.getItem('rentledger_owner_profile_v1');
+        const parsed = saved ? JSON.parse(saved) : {};
+        if (!parsed.name || parsed.name === 'User' || parsed.name !== fullName) {
+          parsed.name = fullName;
+          parsed.email = currentUser.email || parsed.email;
+          localStorage.setItem('rentledger_owner_profile_v1', JSON.stringify(parsed));
+        }
+      } catch (e) {
+        console.error('Failed to sync profile name:', e);
+      }
+    }
+  };
+
   // Check onboarding & route user into dashboard on login
   useEffect(() => {
     if (user) {
+      syncGoogleUserProfile(user);
       if (!isProfileComplete(user)) {
         setShowOnboarding(true);
       } else {
         setShowOnboarding(false);
       }
-      // Post-login flow: Route to dashboard if currently on landing page
-      setActiveTab((prev) => (prev === 'landing' ? 'dashboard' : prev));
     } else {
       setShowOnboarding(false);
-      // Unauthenticated state: Route to landing page
-      setActiveTab('landing');
+      setActiveTabState('landing');
     }
   }, [user]);
 
@@ -88,19 +146,39 @@ export function App() {
   useEffect(() => {
     currencyService.fetchLiveRates();
 
+    const getStoredDemoUser = () => {
+      try {
+        const saved = localStorage.getItem('rentledger_demo_user');
+        return saved ? JSON.parse(saved) : null;
+      } catch {
+        return null;
+      }
+    };
+
     if (isSupabaseConfigured()) {
       supabase.auth.getUser().then(({ data }) => {
-        setUser(data.user);
+        const currentUser = data?.user || getStoredDemoUser();
+        if (currentUser) {
+          syncGoogleUserProfile(currentUser);
+          setUser(currentUser);
+        }
       });
 
       const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
-        const currentUser = session?.user ?? null;
-        setUser(currentUser);
+        const currentUser = session?.user ?? getStoredDemoUser();
+        if (currentUser) {
+          syncGoogleUserProfile(currentUser);
+        }
 
         if (event === 'SIGNED_OUT') {
-          setActiveTab('landing');
-        } else if (event === 'SIGNED_IN' && currentUser) {
-          setActiveTab('dashboard');
+          localStorage.removeItem('rentledger_demo_user');
+          sessionStorage.removeItem('rentledger_active_tab');
+          setUser(null);
+          setActiveTabState('landing');
+        } else if (event === 'SIGNED_IN') {
+          setUser(currentUser);
+        } else {
+          setUser(currentUser);
         }
         loadData();
       });
@@ -108,10 +186,17 @@ export function App() {
       return () => {
         authListener.subscription.unsubscribe();
       };
+    } else {
+      const demoUser = getStoredDemoUser();
+      if (demoUser) {
+        syncGoogleUserProfile(demoUser);
+        setUser(demoUser);
+      }
     }
   }, []);
 
   const handleSignOut = async () => {
+    localStorage.removeItem('rentledger_demo_user');
     if (isSupabaseConfigured()) {
       await supabase.auth.signOut();
     }
@@ -130,36 +215,93 @@ export function App() {
     }
   }, [isDarkMode]);
 
-  // Load initial data (instant local load + async Supabase sync + RBAC merge)
-  const loadData = async () => {
-    let baseHouses = storageService.getHouses();
-    let basePayments = storageService.getPayments();
-    setCurrencyState(storageService.getCurrency());
-
-    if (user) {
-      await shareService.syncPendingInvitesForUser(user.id, user.email);
-    }
-
-    if (supabaseService.isConfigured()) {
-      baseHouses = await supabaseService.fetchHouses(user?.email);
-      basePayments = await supabaseService.fetchPayments();
-    }
-
-    if (user) {
-      const shares = await shareService.getSharesForUser(user.id, user.email);
-      const shareMap = new Map(shares.map(s => [s.houseId, s]));
-
-      baseHouses = baseHouses.map(h => {
-        const share = shareMap.get(h.id);
-        if (share && share.sharedWithEmail?.toLowerCase() === user.email?.toLowerCase()) {
-          return { ...h, userRole: share.role, isOwner: false };
+  // Helper to safely merge local and remote houses without losing unsynced local properties
+  const mergeHouses = (local: House[], remote: House[]): House[] => {
+    const map = new Map<string, House>();
+    remote.forEach((h) => map.set(h.id, h));
+    local.forEach((h) => {
+      const existing = map.get(h.id);
+      if (!existing) {
+        map.set(h.id, h);
+      } else {
+        const localTime = new Date(h.updatedAt || 0).getTime();
+        const remoteTime = new Date(existing.updatedAt || 0).getTime();
+        if (localTime >= remoteTime) {
+          map.set(h.id, h);
         }
-        return { ...h, isOwner: true };
-      });
-    }
+      }
+    });
+    return Array.from(map.values());
+  };
 
-    setHouses(baseHouses);
-    setPayments(basePayments);
+  const mergePayments = (local: Payment[], remote: Payment[]): Payment[] => {
+    const map = new Map<string, Payment>();
+    remote.forEach((p) => map.set(p.id, p));
+    local.forEach((p) => {
+      const existing = map.get(p.id);
+      if (!existing) {
+        map.set(p.id, p);
+      } else {
+        const localTime = new Date(p.updatedAt || 0).getTime();
+        const remoteTime = new Date(existing.updatedAt || 0).getTime();
+        if (localTime >= remoteTime) {
+          map.set(p.id, p);
+        }
+      }
+    });
+    return Array.from(map.values());
+  };
+
+  // Load initial data (instant local display + silent background Supabase sync)
+  const loadData = async () => {
+    const userEmail = user?.email;
+
+    // 1. INSTANT 0ms DISPLAY from local cache scoped to this user email
+    let localHouses = storageService.getHouses(userEmail);
+    let localPayments = storageService.getPayments(userEmail);
+    setCurrencyState(storageService.getCurrency(userEmail));
+
+    if (user) {
+      localHouses = localHouses.map(h => ({ ...h, isOwner: h.isOwner ?? true }));
+    }
+    setHouses(localHouses);
+    setPayments(localPayments);
+
+    // 2. BACKGROUND HYDRATION (Supabase async sync)
+    if (supabaseService.isConfigured()) {
+      try {
+        if (user) {
+          await shareService.syncPendingInvitesForUser(user.id, user.email);
+        }
+        let baseHouses = await supabaseService.fetchHouses(user?.email);
+        let basePayments = await supabaseService.fetchPayments();
+
+        if (user) {
+          const shares = await shareService.getSharesForUser(user.id, user.email);
+          const shareMap = new Map(shares.map(s => [s.houseId, s]));
+
+          baseHouses = baseHouses.map(h => {
+            const share = shareMap.get(h.id);
+            if (share && share.ownerUserId !== user.id && share.sharedWithEmail?.toLowerCase() === user.email?.toLowerCase()) {
+              return { ...h, userRole: share.role, isOwner: false };
+            }
+            return { ...h, isOwner: true };
+          });
+        }
+
+        // Merge to ensure no unsynced local properties/payments are deleted
+        const mergedHouses = mergeHouses(localHouses, baseHouses);
+        const mergedPayments = mergePayments(localPayments, basePayments);
+
+        setHouses(mergedHouses);
+        setPayments(mergedPayments);
+        // Save to local cache for instant sub-sequent loads
+        storageService.saveHouses(mergedHouses, userEmail);
+        storageService.savePayments(mergedPayments, userEmail);
+      } catch (err) {
+        console.warn('Background sync warning:', err);
+      }
+    }
   };
 
   useEffect(() => {
@@ -168,7 +310,7 @@ export function App() {
 
   const setCurrency = (c: CurrencySymbol) => {
     setCurrencyState(c);
-    storageService.setCurrency(c);
+    storageService.setCurrency(c, user?.email);
   };
 
   // Summary Metrics
@@ -176,31 +318,98 @@ export function App() {
     return analyticsService.getSummaryMetrics(houses, payments);
   }, [houses, payments]);
 
-  // Handlers for House operations
-  const handleAddHouse = async (houseData: Omit<House, 'id' | 'createdAt' | 'updatedAt'>) => {
-    await supabaseService.saveHouse(houseData);
-    await loadData();
+  // Handlers for House operations (Optimistic Instant 0ms UI Updates)
+  const handleAddHouse = (houseData: Omit<House, 'id' | 'createdAt' | 'updatedAt'>) => {
+    const now = new Date().toISOString();
+    const newHouse: House = {
+      ...houseData,
+      id: 'house_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8),
+      createdAt: now,
+      updatedAt: now,
+      isOwner: true,
+    };
+
+    // 1. Update UI state & local storage instantly
+    setHouses((prev) => {
+      const updatedList = [newHouse, ...prev.filter(h => h.id !== newHouse.id)];
+      storageService.saveHouses(updatedList, user?.email);
+      return updatedList;
+    });
+    toast.show('Property created');
+
+    // 2. Sync to backend asynchronously in background
+    supabaseService.saveHouse(newHouse).catch((err) => console.error('Failed to sync house:', err));
   };
 
-  const handleEditHouse = async (houseData: House) => {
-    await supabaseService.saveHouse(houseData);
-    await loadData();
+  const handleEditHouse = (houseData: House) => {
+    const updated: House = { ...houseData, updatedAt: new Date().toISOString() };
+    
+    // 1. Update UI state & local storage instantly
+    setHouses((prev) => {
+      const updatedList = prev.map((h) => (h.id === updated.id ? updated : h));
+      storageService.saveHouses(updatedList, user?.email);
+      return updatedList;
+    });
+    toast.show('Property updated');
+
+    // 2. Sync to backend asynchronously in background
+    supabaseService.saveHouse(updated).catch((err) => console.error('Failed to sync house:', err));
   };
 
-  const handleDeleteHouse = async (houseId: string) => {
-    await supabaseService.deleteHouse(houseId);
-    await loadData();
+  const handleDeleteHouse = (houseId: string) => {
+    // 1. Update UI state & local storage instantly
+    setHouses((prev) => {
+      const updatedList = prev.filter((h) => h.id !== houseId);
+      storageService.saveHouses(updatedList, user?.email);
+      return updatedList;
+    });
+    storageService.deleteHouse(houseId, user?.email);
+    toast.show('Property deleted');
+
+    // 2. Sync to backend asynchronously in background
+    supabaseService.deleteHouse(houseId).catch((err) => console.error('Failed to delete house:', err));
   };
 
-  // Handlers for Payment operations
-  const handleSavePayment = async (paymentData: Omit<Payment, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
-    await supabaseService.savePayment(paymentData);
-    await loadData();
+  // Handlers for Payment operations (Optimistic Instant 0ms UI Updates)
+  const handleSavePayment = (paymentData: Omit<Payment, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+    const now = new Date().toISOString();
+    const newPayment: Payment = {
+      ...paymentData,
+      id: paymentData.id || ('pay_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8)),
+      createdAt: now,
+      updatedAt: now,
+    } as Payment;
+
+    // 1. Update UI state instantly
+    setPayments((prev) => {
+      const exists = prev.some((p) => p.id === newPayment.id);
+      let updated: Payment[];
+      if (exists) {
+        updated = prev.map((p) => (p.id === newPayment.id ? newPayment : p));
+      } else {
+        updated = [newPayment, ...prev];
+      }
+      storageService.savePayments(updated, user?.email);
+      return updated;
+    });
+    toast.show('Payment recorded');
+
+    // 2. Sync to backend asynchronously in background
+    supabaseService.savePayment(paymentData).catch((err) => console.error('Failed to sync payment:', err));
   };
 
-  const handleDeletePayment = async (paymentId: string) => {
-    await supabaseService.deletePayment(paymentId);
-    await loadData();
+  const handleDeletePayment = (paymentId: string) => {
+    // 1. Update UI state instantly
+    setPayments((prev) => {
+      const updated = prev.filter((p) => p.id !== paymentId);
+      storageService.savePayments(updated, user?.email);
+      return updated;
+    });
+    storageService.deletePayment(paymentId, user?.email);
+    toast.show('Payment deleted');
+
+    // 2. Sync to backend asynchronously in background
+    supabaseService.deletePayment(paymentId).catch((err) => console.error('Failed to delete payment:', err));
   };
 
   const handleOpenRecordPayment = (houseId?: string) => {
@@ -223,12 +432,13 @@ export function App() {
     a.download = `RentLedger_Ledger_${new Date().toISOString().substring(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+    toast.show('CSV exported');
   };
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#0a0a0a] text-slate-900 dark:text-zinc-100 transition-colors duration-200">
       
-      {/* Top Sticky Header */}
+      {/* Global Navbar */}
       <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -237,6 +447,7 @@ export function App() {
         currency={currency}
         setCurrency={setCurrency}
         userEmail={user?.email}
+        currentUser={user}
         onOpenAuth={() => setIsAuthOpen(true)}
         onSignOut={handleSignOut}
       />
@@ -334,6 +545,17 @@ export function App() {
         isOpen={isAuthOpen}
         onClose={() => setIsAuthOpen(false)}
         onSuccess={() => {
+          try {
+            const saved = localStorage.getItem('rentledger_demo_user');
+            if (saved) {
+              setUser(JSON.parse(saved));
+            }
+          } catch {}
+          if (isSupabaseConfigured()) {
+            supabase.auth.getUser().then(({ data }) => {
+              if (data?.user) setUser(data.user);
+            });
+          }
           loadData();
           setActiveTab('dashboard');
         }}
@@ -359,6 +581,9 @@ export function App() {
         }}
         onClose={() => setInviteToken(null)}
       />
+
+      {/* Imperative Toaster Component */}
+      <Toaster />
 
     </div>
   );

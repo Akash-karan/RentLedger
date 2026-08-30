@@ -150,7 +150,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             Analytics
           </h1>
           <p className="text-sm text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
-            Visual insights and financial trends across your properties
+            Track collection efficiency, revenue trends, and property yield.
           </p>
         </div>
       </div>
@@ -248,8 +248,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
       {/* Chart Section */}
       {filteredPayments.length === 0 ? (
-        <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-zinc-800 rounded-2xl p-12 text-center shadow-sm">
-          <FolderOpen className="w-12 h-12 mx-auto mb-3 opacity-40 text-slate-400 dark:text-zinc-500 stroke-[1.5]" />
+        <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-zinc-800 rounded-2xl p-12 text-center shadow-sm flex flex-col items-center justify-center">
+          <img 
+            src="/Analytics.png" 
+            alt="No analytics data" 
+            className="w-[150px] h-[150px] object-contain mx-auto mb-0"
+          />
           <h3 className="font-outfit text-lg font-bold text-slate-800 dark:text-zinc-200">No Analytics Data</h3>
           <p className="text-sm text-slate-400 dark:text-zinc-500 mt-1 max-w-sm mx-auto font-medium">
             No rent records match your selected filter criteria to generate charts.
