@@ -6,10 +6,14 @@ export type AddressProofType = 'Aadhaar Card' | 'PAN Card' | 'Driving License' |
 
 export interface AddressProofFile {
   fileName: string;
-  fileData: string; // Base64 data URL
+  fileData?: string; // Base64 data URL: demo mode, or a cloud upload that has not been saved yet
+  storagePath?: string; // Object path in the private `address-proofs` bucket
   fileType: string;
   fileSize?: number;
 }
+
+export const PROOF_MAX_BYTES = 5 * 1024 * 1024;
+export const PROOF_ALLOWED_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
 
 export interface RoomDetails {
   id: string;
@@ -177,24 +181,6 @@ export const getUserDisplayName = (user: any): string => {
   if (!user) return 'User';
 
   if (typeof user === 'string') {
-    try {
-      const savedProfile = localStorage.getItem('rentledger_owner_profile_v1');
-      if (savedProfile) {
-        const parsed = JSON.parse(savedProfile);
-        if (parsed.name && parsed.name.trim() && parsed.name !== 'User') {
-          return parsed.name.trim();
-        }
-      }
-      const registered = localStorage.getItem('rentledger_registered_accounts_v1');
-      if (registered) {
-        const parsed = JSON.parse(registered);
-        const acc = parsed[user.trim().toLowerCase()];
-        if (acc?.fullName && acc.fullName.trim()) {
-          return acc.fullName.trim();
-        }
-      }
-    } catch {}
-
     if (user.includes('@')) {
       const localPart = user.split('@')[0];
       const words = localPart.replace(/[._\-+]/g, ' ').split(' ').filter(Boolean);

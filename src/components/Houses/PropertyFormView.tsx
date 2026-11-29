@@ -10,11 +10,17 @@ import {
   Edit3,
   X
 } from 'lucide-react';
-import { House, RoomDetails, AddressProofType, AddressProofFile } from '../../types';
+import { House, RoomDetails, AddressProofType, AddressProofFile, PROOF_ALLOWED_TYPES, PROOF_MAX_BYTES } from '../../types';
+import { toast } from '../Common/Toast';
 import { currencyService } from '../../services/currencyService';
 import { CustomSelect } from '../Common/CustomSelect';
 import { PdfIconSVG, JpgIconSVG, PngIconSVG } from '../Common/FileTypeIcons';
 import { ModalPortal } from '../Common/ModalPortal';
+import { Button } from '../Common/Button';
+import { FigmaPropertiesIcon } from '../Common/FigmaIcons';
+import { compressImage } from '../../utils/image';
+
+const MAX_SOURCE_IMAGE_BYTES = 25 * 1024 * 1024;
 
 interface PropertyFormViewProps {
   initialHouse?: House | null;
@@ -96,8 +102,8 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
         setRoomsDetails(roomsCopy);
         setActiveRoomId(roomsCopy[0]?.id || null);
       } else if (initialHouse.rooms && initialHouse.rooms.length > 0) {
-        const generated = initialHouse.rooms.map((rName, idx) => ({
-          id: `room-${Date.now()}-${idx}`,
+        const generated = initialHouse.rooms.map((rName) => ({
+          id: crypto.randomUUID(),
           name: rName,
           monthlyRent: 12000,
         }));
@@ -114,7 +120,7 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
       setDueDay(5);
       setIsPropertyModalOpen(true);
 
-      const initialRoomId = `room-${Date.now()}-1`;
+      const initialRoomId = crypto.randomUUID();
       setRoomsDetails([
         {
           id: initialRoomId,
@@ -150,7 +156,7 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
   const handleAddRoom = () => {
     setRoomWarning(null);
     const nextNum = roomsDetails.length + 1;
-    const newRoomId = `room-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
+    const newRoomId = crypto.randomUUID();
     const newRoom: RoomDetails = {
       id: newRoomId,
       name: `Room ${nextNum}`,
@@ -190,11 +196,25 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
     handleRoomChange(roomId, 'tenantPhone', digitsOnly);
   };
 
-  const handleRoomFileUpload = (roomId: string, e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleRoomFileUpload = async (roomId: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    let file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
+    if (!PROOF_ALLOWED_TYPES.includes(file.type)) {
+      toast.show('Upload a PDF, JPG, PNG or WebP file.', 'error');
+      return;
+    }
+    if (file.type.startsWith('image/') && file.size <= MAX_SOURCE_IMAGE_BYTES) {
+      file = await compressImage(file).catch(() => file as File);
+    }
+    if (file.size > PROOF_MAX_BYTES) {
+      toast.show('File is too large. The maximum size is 5 MB.', 'error');
+      return;
+    }
+
     const reader = new FileReader();
+    reader.onerror = () => toast.show('Could not read the selected file.', 'error');
     reader.onloadend = () => {
       const proofFile: AddressProofFile = {
         fileName: file.name,
@@ -203,6 +223,10 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
         fileSize: file.size,
       };
       handleRoomChange(roomId, 'tenantAddressProofFile', proofFile);
+      const targetRoom = roomsDetails.find(r => r.id === roomId);
+      if (targetRoom && !targetRoom.tenantAddressProofType) {
+        handleRoomChange(roomId, 'tenantAddressProofType', 'Aadhaar Card');
+      }
     };
     reader.readAsDataURL(file);
   };
@@ -227,6 +251,32 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
       tenantName: r.tenantName?.trim() || undefined,
       tenantPhone: r.tenantPhone?.trim() || undefined,
     }));
+
+    if (propertyName.trim().length > 120) {
+      toast.show('Property name must be 120 characters or fewer.', 'error');
+      return;
+    }
+    if (finalAddress.length > 500) {
+      toast.show('Address must be 500 characters or fewer.', 'error');
+      return;
+    }
+    const roomNames = new Set<string>();
+    for (const r of cleanedRooms) {
+      const key = r.name.toLowerCase();
+      if (roomNames.has(key)) {
+        toast.show(`Two rooms are named "${r.name}". Room names must be unique.`, 'error');
+        return;
+      }
+      roomNames.add(key);
+      if (r.name.length > 80 || (r.tenantName?.length ?? 0) > 120) {
+        toast.show(`Room "${r.name.slice(0, 20)}" has a name that is too long.`, 'error');
+        return;
+      }
+      if (r.monthlyRent > 99999999 || (r.advanceAmount ?? 0) > 99999999) {
+        toast.show(`Room "${r.name}" has an amount that is too large.`, 'error');
+        return;
+      }
+    }
 
     onSaveHouse({
       ...(initialHouse ? { id: initialHouse.id } : {}),
@@ -262,148 +312,147 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
       {/* Property Details Modal */}
       {isPropertyModalOpen && (
         <ModalPortal>
-          <div className="modal-overlay">
-            <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 animate-fadeIn relative">
+          <div className="modal-overlay animate-fadeIn">
+            <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full shadow-2xl flex flex-col max-h-[85vh] overflow-hidden animate-scaleUp">
               
-              {/* Modal Header */}
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800/80 pb-4">
-                <div className="flex items-center space-x-3">
-                  <div className="w-10 h-10 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center shadow-sm">
-                    <Building2 className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h2 className="font-outfit text-xl font-extrabold text-slate-900 dark:text-white">
-                      {initialHouse ? 'Edit Property Details' : 'Add Property Details'}
-                    </h2>
-                    <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
-                      Enter property details.
-                    </p>
-                  </div>
-                </div>
-                {initialHouse && (
-                  <button
-                    type="button"
-                    onClick={() => setIsPropertyModalOpen(false)}
-                    className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
+              {/* FIXED HEADER */}
+              <div className="px-6 py-4 border-b border-slate-100 dark:border-zinc-800/80 flex items-center justify-between shrink-0">
+                <h2 className="font-outfit text-lg font-bold text-slate-900 dark:text-white">
+                  {initialHouse ? 'Edit Detail' : 'Add Detail'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (initialHouse) {
+                      setIsPropertyModalOpen(false);
+                    } else {
+                      onCancel();
+                    }
+                  }}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
-              {modalError && (
-                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold">
-                  {modalError}
-                </div>
-              )}
-
-              {/* Modal Form */}
-              <form onSubmit={handleConfirmPropertyDetails} className="space-y-4">
+              {/* FORM WRAPPER */}
+              <form onSubmit={handleConfirmPropertyDetails} className="flex flex-col flex-1 overflow-hidden min-h-0">
                 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    Property Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    autoFocus
-                    autoComplete="off"
-                    placeholder="e.g. Mazra Ville or Sunrise Apartments"
-                    value={propertyName}
-                    onChange={(e) => {
-                      setPropertyName(e.target.value);
-                      if (e.target.value.trim()) setModalError(null);
-                    }}
-                    className="w-full form-control-plain"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    Rent Due Date *
-                  </label>
-                  <div className="flex items-center space-x-3">
-                    <input
-                      type="number"
-                      min="1"
-                      max="29"
-                      required
-                      autoComplete="off"
-                      value={dueDay === 0 ? '' : dueDay}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setDueDay(val === '' ? 0 : Number(val));
-                      }}
-                      onBlur={() => {
-                        if (dueDay < 1 || dueDay > 29) {
-                          setDueDay(Math.min(29, Math.max(1, dueDay || 5)));
-                        }
-                      }}
-                      className="w-24 form-control-plain text-center font-bold text-sm"
-                    />
-                    <span className="text-xs text-slate-600 dark:text-zinc-300 font-semibold">
-                      {getOrdinalSuffix(dueDay || 5)} day of every month
-                    </span>
-                  </div>
-                </div>
-
-                <div className="relative">
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    Property Address / Location
-                  </label>
-                  <input
-                    type="text"
-                    autoComplete="street-address"
-                    placeholder="Search address or area..."
-                    value={addressQuery}
-                    onFocus={() => setShowSuggestions(true)}
-                    onChange={(e) => {
-                      setAddressQuery(e.target.value);
-                      setPropertyAddress(e.target.value);
-                      setShowSuggestions(true);
-                    }}
-                    className="w-full form-control-plain"
-                  />
-
-                  {showSuggestions && addressQuery.trim().length > 0 && (
-                    <div className="absolute z-30 top-full left-0 right-0 mt-1.5 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800">
-                      {filteredSuggestions.map((loc, i) => (
-                        <button
-                          key={i}
-                          type="button"
-                          onClick={() => handleSelectLocation(loc)}
-                          className="w-full text-left px-4 py-2.5 text-xs font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer transition-colors"
-                        >
-                          <span>{loc}</span>
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => setShowSuggestions(false)}
-                        className="w-full text-left px-4 py-2 text-[11px] font-bold text-slate-400 dark:text-zinc-500 hover:bg-slate-50 dark:hover:bg-zinc-800 text-center cursor-pointer"
-                      >
-                        Use Custom Address
-                      </button>
+                {/* SCROLLABLE BODY */}
+                <div className="p-6 space-y-4 overflow-y-auto flex-1">
+                  
+                  {modalError && (
+                    <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold">
+                      {modalError}
                     </div>
                   )}
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                      Property Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      autoFocus
+                      autoComplete="off"
+                      placeholder="e.g. Mazra Ville or Sunrise Apartments"
+                      value={propertyName}
+                      onChange={(e) => {
+                        setPropertyName(e.target.value);
+                        if (e.target.value.trim()) setModalError(null);
+                      }}
+                      className="w-full form-control-plain"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                      Rent Due Date *
+                    </label>
+                    <div className="flex items-center space-x-3">
+                      <input
+                        type="number"
+                        min="1"
+                        max="29"
+                        required
+                        autoComplete="off"
+                        value={dueDay === 0 ? '' : dueDay}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDueDay(val === '' ? 0 : Number(val));
+                        }}
+                        onBlur={() => {
+                          if (dueDay < 1 || dueDay > 29) {
+                            setDueDay(Math.min(29, Math.max(1, dueDay || 5)));
+                          }
+                        }}
+                        className="w-24 form-control-plain text-center font-bold text-sm"
+                      />
+                      <span className="text-xs text-slate-600 dark:text-zinc-300 font-semibold">
+                        {getOrdinalSuffix(dueDay || 5)} day of every month
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="relative">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                      Location
+                    </label>
+                    <input
+                      type="text"
+                      autoComplete="street-address"
+                      placeholder="Search address or area..."
+                      value={addressQuery}
+                      onFocus={() => setShowSuggestions(true)}
+                      onChange={(e) => {
+                        setAddressQuery(e.target.value);
+                        setPropertyAddress(e.target.value);
+                        setShowSuggestions(true);
+                      }}
+                      className="w-full form-control-plain"
+                    />
+
+                    {showSuggestions && addressQuery.trim().length > 0 && (
+                      <div className="absolute z-30 top-full left-0 right-0 mt-1.5 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800">
+                        {filteredSuggestions.map((loc, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => handleSelectLocation(loc)}
+                            className="w-full text-left px-4 py-2.5 text-xs font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer transition-colors"
+                          >
+                            <span>{loc}</span>
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setShowSuggestions(false)}
+                          className="w-full text-left px-4 py-2 text-[11px] font-bold text-slate-400 dark:text-zinc-500 hover:bg-slate-50 dark:hover:bg-zinc-800 text-center cursor-pointer"
+                        >
+                          Use Custom Address
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
                 </div>
 
-                {/* Modal CTA Buttons */}
-                <div className="flex items-center justify-end space-x-3 pt-3 border-t border-slate-100 dark:border-zinc-800/80">
-                  <button
+                {/* FIXED FOOTER */}
+                <div className="px-6 py-4 border-t border-slate-100 dark:border-zinc-800/80 flex items-center justify-end space-x-3 shrink-0 bg-white dark:bg-[#141414] rounded-b-2xl">
+                  <Button
                     type="button"
+                    variant="secondary"
                     onClick={onCancel}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
                   >
                     Cancel
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="submit"
-                    className="btn-primary text-xs font-bold py-2 px-5 cursor-pointer"
+                    variant="primary"
                   >
-                    <span>{initialHouse ? 'Save Property Details' : 'Add Property Details'}</span>
-                  </button>
+                    {initialHouse ? 'Save Detail' : 'Add Detail'}
+                  </Button>
                 </div>
 
               </form>
@@ -438,19 +487,19 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
           </div>
 
           <div className="flex items-center space-x-3 self-end sm:self-auto">
-            <button
+            <Button
               type="button"
+              variant="secondary"
               onClick={onCancel}
-              className="form-btn text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-900 text-sm font-semibold py-2 px-4"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
-              className="btn-primary text-sm font-semibold cursor-pointer py-2 px-5"
+              variant="primary"
             >
               {initialHouse ? 'Save Changes' : 'Create Property'}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -489,7 +538,7 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800/60">
+                <div className="grid grid-cols-2 gap-2">
                   <div>
                     <span className="text-[11px] font-medium text-slate-400 dark:text-zinc-500 block">
                       Rent due date
@@ -498,7 +547,7 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
                       {formatDueDateText(dueDay)}
                     </span>
                   </div>
-                  <div>
+                  <div className="-ml-[25px]">
                     <span className="text-[11px] font-medium text-slate-400 dark:text-zinc-500 block">
                       Address
                     </span>
@@ -560,14 +609,16 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
                   );
                 })}
 
-                {/* Dashed Add Room button placed next to room pills */}
+                {/* Dashed Add Room button placed next to room pills (Matching 1:1 size of created room buttons) */}
                 <button
                   type="button"
                   onClick={handleAddRoom}
-                  className="h-11 px-4 rounded-xl text-xs font-bold border-2 border-dashed border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:border-slate-500 dark:hover:border-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-900 transition-all flex items-center space-x-1.5 cursor-pointer"
+                  className="h-11 px-4 rounded-xl text-xs font-bold border border-dashed border-slate-300/60 dark:border-zinc-700/60 text-slate-600 dark:text-zinc-300 hover:border-slate-400 dark:hover:border-zinc-500 hover:bg-slate-100/80 dark:hover:bg-zinc-900 transition-all flex items-center space-x-2 cursor-pointer"
                   title="Add Room"
                 >
-                  <Plus className="w-4 h-4 text-indigo-500 dark:text-indigo-400 stroke-[3]" />
+                  <span className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 bg-indigo-500/15 dark:bg-indigo-500/25 text-indigo-600 dark:text-indigo-400">
+                    <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                  </span>
                   <span>Add</span>
                 </button>
               </div>
@@ -652,7 +703,7 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
                   </div>
 
                   {/* Tenant Status (Vacant / Occupied) */}
-                  <div className="pt-3 border-t border-slate-100 dark:border-zinc-800/80 space-y-4">
+                  <div className="space-y-4">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-slate-800 dark:text-zinc-200">
                         Tenant Status
@@ -795,7 +846,7 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
                               <span>Upload Document (PDF/Image)</span>
                               <input
                                 type="file"
-                                accept="image/*,.pdf"
+                                accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
                                 onChange={(e) => handleRoomFileUpload(selectedRoom.id, e)}
                                 className="hidden"
                               />

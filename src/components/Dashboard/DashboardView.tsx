@@ -19,7 +19,8 @@ import {
 import { House, Payment, PaymentStatus, CurrencySymbol, AnalyticsSummary, getHouseMonthlyRent } from '../../types';
 import { formatDueDate, formatReadableDate } from '../../utils/dateUtils';
 import { currencyService } from '../../services/currencyService';
-import { storageService } from '../../services/storageService';
+import { Button } from '../Common/Button';
+import { FigmaPropertiesIcon, FigmaRoomsIcon } from '../Common/FigmaIcons';
 
 interface DashboardViewProps {
   houses: House[];
@@ -45,15 +46,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const getOccupancyLabel = (occupiedCount: number, totalRooms: number) => {
     if (totalRooms === 0) return '0 rooms';
-    if (totalRooms === 1) {
-      return occupiedCount === 1 ? '1 room (occupied)' : '1 room (vacant)';
-    }
     return `${occupiedCount} out of ${totalRooms} occupied`;
   };
 
-  // Map houses and calculate status for each house (with instant storage fallback to prevent empty flicker on tab changes)
-  const effectiveHouses = (houses && houses.length > 0) ? houses : storageService.getHouses();
-  const effectivePayments = (payments && payments.length > 0) ? payments : storageService.getPayments();
+  const effectiveHouses = houses;
+  const effectivePayments = payments;
 
   const houseStatusMap = effectiveHouses.map(house => {
     const currentMonthPayments = effectivePayments.filter(p => {
@@ -112,21 +109,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="flex items-center space-x-3">
           {/* Header Action Button */}
           {summary.totalHouses === 0 ? (
-            <button
+            <Button
+              variant="white"
+              icon={Plus}
               onClick={onOpenAddHouse}
-              className="btn-white"
             >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>Add Property</span>
-            </button>
+              Add Property
+            </Button>
           ) : (
-            <button
+            <Button
+              variant="white"
+              icon={Plus}
               onClick={() => onOpenRecordPayment()}
-              className="btn-white"
             >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>Record Rent</span>
-            </button>
+              Record Rent
+            </Button>
           )}
         </div>
       </div>
@@ -195,12 +192,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Main Content Split Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         
-        {/* Left 2 Cols: Current Month Property Rent Status (Sticky Top Section) */}
-        <div className="lg:col-span-2 space-y-4 flex flex-col self-start lg:sticky lg:top-[80px] z-10">
-          <div className="flex items-center justify-between shrink-0 bg-slate-50/90 dark:bg-[#0a0a0a]/90 backdrop-blur-md py-1">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">Property Rent Status</h2>
-            </div>
+        {/* Left 2 Cols: Current Month Property Rent Status */}
+        <div className="lg:col-span-2 space-y-4 flex flex-col">
+          <div className="flex items-center justify-between shrink-0">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">Property Rent Status</h2>
             <button
               onClick={() => onNavigateTab('houses')}
               className="flex items-center text-xs font-medium text-indigo-600 dark:text-zinc-300 hover:underline cursor-pointer"
@@ -236,7 +231,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </h3>
                           <div className="flex items-center space-x-3 text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                             <span className="flex items-center">
-                              <Building2 className="w-3 h-3 mr-1 text-slate-400" />
+                              <FigmaRoomsIcon size={12} className="w-3 h-3 mr-1 text-slate-400" />
                               {getOccupancyLabel(occupiedCount, totalRooms)}
                             </span>
                             <span className="font-medium text-slate-400">{formatDueDate(house.dueDay)}</span>

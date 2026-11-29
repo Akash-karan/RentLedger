@@ -12,137 +12,141 @@ import {
   MapPin
 } from 'lucide-react';
 import { storageService } from '../../services/storageService';
-import { Toast, ToastState } from '../Common/Toast';
-import { getUserDisplayName } from '../../types';
+import { AppUser, OwnerProfile, authService } from '../../services/authService';
+import { toast } from '../Common/Toast';
+import { CurrencySymbol, House, Payment, getUserDisplayName } from '../../types';
+import { Button } from '../Common/Button';
 
-interface OwnerProfile {
-  name: string;
-  phone: string;
-  email: string;
-  location: string;
-}
-
-const PROFILE_STORAGE_KEY = 'rentledger_owner_profile_v1';
+const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
 
 interface SettingsViewProps {
-  userEmail?: string | null;
+  user: AppUser | null;
+  houses: House[];
+  payments: Payment[];
+  currency: CurrencySymbol;
   onOpenAuth: () => void;
   onSignOut: () => void;
-  onRefreshData: () => void;
+  onSaveProfile: (profile: OwnerProfile) => Promise<void>;
+  onImportData: (json: string) => Promise<void>;
 }
 
+const downloadFile = (content: string, type: string, fileName: string) => {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
 export const SettingsView: React.FC<SettingsViewProps> = ({
-  userEmail,
+  user,
+  houses,
+  payments,
+  currency,
   onOpenAuth,
   onSignOut,
-  onRefreshData,
+  onSaveProfile,
+  onImportData,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const userEmail = user?.email || '';
 
-  // Top-Right Toast State
-  const [toast, setToast] = useState<ToastState | null>(null);
-
-  // Editing state toggle (locked by default)
   const [isEditing, setIsEditing] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [importing, setImporting] = useState(false);
 
-  // Saved Profile state with login auto-fill
-  const [profile, setProfile] = useState<OwnerProfile>(() => {
-    try {
-      const saved = localStorage.getItem(PROFILE_STORAGE_KEY);
-      const parsed = saved ? JSON.parse(saved) : {};
-      const fallbackName = getUserDisplayName(userEmail);
-      return {
-        name: parsed.name || fallbackName,
-        phone: parsed.phone || '',
-        email: userEmail || parsed.email || '',
-        location: parsed.location || '',
-      };
-    } catch {
-      return { name: getUserDisplayName(userEmail), phone: '', email: userEmail || '', location: '' };
-    }
-  });
+  const profileFromUser = (): OwnerProfile & { email: string } => {
+    const p = authService.getProfile(user);
+    return { ...p, name: p.name || getUserDisplayName(userEmail), email: userEmail };
+  };
+  const [profile, setProfile] = useState(profileFromUser);
 
-  // Sync profile.email & profile.name if user logs in
   useEffect(() => {
-    if (userEmail) {
-      setProfile(prev => ({
-        ...prev,
-        email: userEmail,
-        name: prev.name || getUserDisplayName(userEmail),
-      }));
-    }
-  }, [userEmail]);
+    if (!isEditing) setProfile(profileFromUser());
+  }, [user]);
 
-  const handleProfileButtonClick = (e: React.FormEvent) => {
+  const handleProfileButtonClick = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isEditing) {
-      // Save profile
-      try {
-        localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
-        setIsEditing(false);
-        setToast({ type: 'success', message: 'Profile updated' });
-      } catch {
-        setToast({ type: 'error', message: 'Update failed' });
-      }
-    } else {
-      // Enable editing
+    if (!isEditing) {
       setIsEditing(true);
-      setTimeout(() => {
-        nameInputRef.current?.focus();
-      }, 50);
+      setTimeout(() => nameInputRef.current?.focus(), 50);
+      return;
+    }
+
+    if (!profile.name.trim()) {
+      toast.show('Full name is required.', 'error');
+      return;
+    }
+    if (profile.phone && profile.phone.length !== 10) {
+      toast.show('Phone number must be exactly 10 digits.', 'error');
+      return;
+    }
+    if (profile.name.trim().length > 120 || profile.location.trim().length > 120) {
+      toast.show('Name and location must be 120 characters or fewer.', 'error');
+      return;
+    }
+
+    setSavingProfile(true);
+    try {
+      await onSaveProfile({ name: profile.name, phone: profile.phone, location: profile.location });
+      setIsEditing(false);
+      toast.show('Profile updated');
+    } catch (err: any) {
+      toast.show(err?.message || 'Update failed', 'error');
+    } finally {
+      setSavingProfile(false);
     }
   };
 
   const handleExportJSON = () => {
-    const jsonStr = storageService.exportJSON();
-    const blob = new Blob([jsonStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `RentLedger_Backup_${new Date().toISOString().substring(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-
-    setToast({ type: 'success', message: 'Backup exported' });
+    downloadFile(
+      storageService.exportJSON(houses, payments, currency),
+      'application/json',
+      `Rento_Backup_${new Date().toISOString().substring(0, 10)}.json`,
+    );
+    toast.show('Backup exported');
   };
 
   const handleExportCSV = () => {
-    const csvStr = storageService.exportCSV();
-    const blob = new Blob([csvStr], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `RentLedger_Transactions_${new Date().toISOString().substring(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-
-    setToast({ type: 'success', message: 'CSV exported' });
+    downloadFile(
+      storageService.exportCSV(houses, payments),
+      'text/csv',
+      `Rento_Transactions_${new Date().toISOString().substring(0, 10)}.csv`,
+    );
+    toast.show('CSV exported');
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (file.size > MAX_BACKUP_BYTES) {
+      toast.show('Backup file is too large (max 50 MB).', 'error');
+      return;
+    }
+    if (!window.confirm('Import this backup? Its properties and payments will be added to your account as new records.')) {
+      return;
+    }
 
     const reader = new FileReader();
-    reader.onload = (event) => {
-      const content = event.target?.result as string;
-      const res = storageService.importJSON(content);
-      if (res.success) {
-        setToast({ type: 'success', message: 'Backup restored' });
-        onRefreshData();
-      } else {
-        setToast({ type: 'error', message: 'Import failed' });
+    reader.onerror = () => toast.show('Could not read the file.', 'error');
+    reader.onload = async (event) => {
+      setImporting(true);
+      try {
+        await onImportData(String(event.target?.result || ''));
+      } catch (err: any) {
+        toast.show(err?.message || 'Import failed', 'error');
+      } finally {
+        setImporting(false);
       }
     };
     reader.readAsText(file);
-    if (e.target) e.target.value = '';
   };
 
   return (
     <>
-      <Toast toast={toast} onClose={() => setToast(null)} />
-
       <div className="space-y-6 pb-12 max-w-4xl mx-auto">
         
         {/* Page Header */}
@@ -152,7 +156,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Account Settings
             </h1>
             <p className="text-sm text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
-              Configure owner credentials, export transaction ledgers, and manage backups.
+              Manage your account preferences, profile details, and data backups.
             </p>
           </div>
 
@@ -174,28 +178,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
         </div>
 
-        {/* Owner Profile Card */}
+        {/* Profile Card */}
         <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl p-6 shadow-sm space-y-6">
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800/80 pb-4">
             <div>
               <h2 className="font-outfit text-base font-bold text-slate-900 dark:text-white">
-                Owner Profile
+                Profile
               </h2>
               <p className="text-xs text-slate-400 dark:text-zinc-500 font-medium mt-0.5">
-                Contact details printed on PDF receipts.
+                Manage your personal details and contact information.
               </p>
             </div>
-            <button
+            <Button
+              type="button"
+              variant={isEditing ? 'primary' : 'secondary'}
+              icon={isEditing ? Check : Edit2}
               onClick={handleProfileButtonClick}
-              className={`flex items-center space-x-2 px-4 py-2 rounded-xl font-bold text-xs shadow-sm transition-all duration-150 cursor-pointer ${
-                isEditing
-                  ? 'bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 scale-105'
-                  : 'bg-slate-100 dark:bg-zinc-900 hover:bg-slate-200 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800'
-              }`}
+              disabled={savingProfile}
+              size="sm"
             >
-              {isEditing ? <Check className="w-3.5 h-3.5" /> : <Edit2 className="w-3.5 h-3.5" />}
-              <span>{isEditing ? 'Save' : 'Edit'}</span>
-            </button>
+              {isEditing ? (savingProfile ? 'Saving...' : 'Save') : 'Edit'}
+            </Button>
           </div>
 
           <form onSubmit={handleProfileButtonClick} className="space-y-5">
@@ -233,15 +236,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <input
                     type="email"
                     autoComplete="email"
-                    disabled={!isEditing}
+                    disabled={true}
                     placeholder="owner@example.com"
                     value={profile.email}
-                    onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-                    className={`w-full px-3.5 py-2.5 rounded-xl border text-xs font-medium transition-all ${
-                      isEditing
-                        ? 'bg-white dark:bg-zinc-900 text-slate-900 dark:text-white border-slate-300 dark:border-zinc-700 focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-zinc-400 shadow-sm'
-                        : 'bg-slate-100/80 dark:bg-zinc-900/40 text-slate-700 dark:text-zinc-300 border-slate-200/60 dark:border-zinc-800/60 cursor-not-allowed select-none'
-                    }`}
+                    className="w-full px-3.5 py-2.5 rounded-xl border text-xs font-medium bg-slate-100/80 dark:bg-zinc-900/40 text-slate-500 dark:text-zinc-500 border-slate-200/60 dark:border-zinc-800/60 cursor-not-allowed select-none opacity-80"
                   />
                 </div>
               </div>
@@ -249,16 +247,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               {/* Contact Phone */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-1.5">
-                  Contact Phone
+                  Phone Number
                 </label>
                 <div className="relative">
                   <input
                     type="tel"
                     autoComplete="tel"
+                    maxLength={10}
                     disabled={!isEditing}
-                    placeholder="+91 98765 43210"
+                    placeholder="10-digit mobile number"
                     value={profile.phone}
-                    onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
+                    onChange={(e) => setProfile({ ...profile, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
                     className={`w-full px-3.5 py-2.5 rounded-xl border text-xs font-medium transition-all ${
                       isEditing
                         ? 'bg-white dark:bg-zinc-900 text-slate-900 dark:text-white border-slate-300 dark:border-zinc-700 focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-zinc-400 shadow-sm'
@@ -268,17 +267,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
 
-              {/* Location / Address */}
+              {/* Location */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-1.5">
-                  Location / Address
+                  Location
                 </label>
                 <div className="relative">
                   <input
                     type="text"
-                    autoComplete="street-address"
+                    autoComplete="address-level2"
                     disabled={!isEditing}
-                    placeholder="Chennai, Tamil Nadu"
+                    placeholder="e.g. Mumbai"
                     value={profile.location}
                     onChange={(e) => setProfile({ ...profile, location: e.target.value })}
                     className={`w-full px-3.5 py-2.5 rounded-xl border text-xs font-medium transition-all ${
@@ -301,43 +300,47 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Data Backup & Export
             </h2>
             <p className="text-xs text-slate-400 dark:text-zinc-500 font-medium mt-0.5">
-              Download CSV ledgers or restore JSON backups.
+              Export ledger records or back up and restore system data.
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-            <button
+            <Button
+              variant="secondary"
+              icon={Download}
               onClick={handleExportJSON}
-              className="btn-secondary text-xs"
             >
-              <Download className="w-4 h-4" />
-              <span>Export JSON Backup</span>
-            </button>
+              Export JSON Backup
+            </Button>
 
-            <button
+            <Button
+              variant="secondary"
+              icon={FileSpreadsheet}
               onClick={handleExportCSV}
-              className="btn-secondary text-xs"
             >
-              <FileSpreadsheet className="w-4 h-4" />
-              <span>Export Ledger CSV</span>
-            </button>
+              Export Ledger CSV
+            </Button>
 
-            <button
+            <Button
+              variant="secondary"
+              icon={Upload}
+              disabled={importing}
               onClick={() => fileInputRef.current?.click()}
-              className="btn-secondary text-xs"
             >
-              <Upload className="w-4 h-4" />
-              <span>Restore JSON Backup</span>
-            </button>
+              {importing ? 'Importing...' : 'Import JSON Backup'}
+            </Button>
 
             <input
               type="file"
               ref={fileInputRef}
               onChange={handleFileChange}
-              accept=".json"
+              accept=".json,application/json"
               className="hidden"
             />
           </div>
+          <p className="text-[11px] text-slate-400 dark:text-zinc-500 font-medium">
+            Backups include properties, rooms, tenants and payments. Tenant ID documents are not included in exports.
+          </p>
         </div>
 
       </div>

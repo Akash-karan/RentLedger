@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, Download, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import { AddressProofFile } from '../../types';
 import { ModalPortal } from './ModalPortal';
+import { Button } from './Button';
+import { supabaseService } from '../../services/supabaseService';
 
 interface DocumentViewerModalProps {
   isOpen: boolean;
@@ -9,12 +11,16 @@ interface DocumentViewerModalProps {
   file: AddressProofFile | null;
 }
 
+const SAFE_DATA_URL = /^data:(application\/pdf|image\/(jpeg|png|webp));base64,/i;
+
 export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
   isOpen,
   onClose,
   file,
 }) => {
   const [zoomScale, setZoomScale] = useState(1.0);
+  const [src, setSrc] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Reset zoom when modal opens/closes or file changes
@@ -22,9 +28,32 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
     setZoomScale(1.0);
   }, [isOpen, file]);
 
+  useEffect(() => {
+    setSrc(null);
+    setLoadError(null);
+    if (!isOpen || !file) return;
+
+    if (file.fileData) {
+      if (SAFE_DATA_URL.test(file.fileData)) setSrc(file.fileData);
+      else setLoadError('This document format cannot be previewed.');
+      return;
+    }
+    if (!file.storagePath) {
+      setLoadError('Document not found.');
+      return;
+    }
+
+    let cancelled = false;
+    supabaseService
+      .getProofUrl(file.storagePath)
+      .then((url) => { if (!cancelled) setSrc(url); })
+      .catch(() => { if (!cancelled) setLoadError('Could not load the document. Please try again.'); });
+    return () => { cancelled = true; };
+  }, [isOpen, file]);
+
   if (!isOpen || !file) return null;
 
-  const isImage = file.fileType?.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(file.fileName);
+  const isImage = file.fileType?.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(file.fileName);
 
   const handleZoomIn = () => {
     setZoomScale(prev => Math.min(3.0, Number((prev + 0.25).toFixed(2))));
@@ -38,16 +67,27 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
     setZoomScale(1.0);
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
+    let href = src;
+    if (file.storagePath) {
+      try {
+        href = await supabaseService.getProofUrl(file.storagePath, file.fileName || 'Document');
+      } catch {
+        setLoadError('Could not download the document. Please try again.');
+        return;
+      }
+    }
+    if (!href) return;
     const a = document.createElement('a');
-    a.href = file.fileData;
-    a.download = file.fileName || 'Document.pdf';
+    a.href = href;
+    a.download = file.fileName || 'Document';
+    a.rel = 'noopener';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
   };
 
-  const formattedFileName = file.fileName || 'Document.pdf';
+  const formattedFileName = file.fileName || 'Document';
 
   return (
     <ModalPortal>
@@ -61,11 +101,6 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
               <h2 className="font-outfit text-base font-bold text-slate-900 dark:text-white truncate">
                 {formattedFileName}
               </h2>
-              {file.fileSize && (
-                <p className="text-xs text-slate-400 dark:text-zinc-500 font-mono mt-0.5">
-                  {(file.fileSize / 1024).toFixed(1)} KB
-                </p>
-              )}
             </div>
 
             {/* Controls Bar */}
@@ -104,19 +139,21 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
               </div>
 
               {/* Download Button */}
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="sm"
+                icon={Download}
                 onClick={handleDownload}
-                className="btn-primary text-xs py-2 px-3.5 flex items-center space-x-1.5 cursor-pointer"
+                disabled={!src}
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>Download</span>
-              </button>
+                Download
+              </Button>
 
               {/* Close Button */}
               <button
                 type="button"
                 onClick={onClose}
+                aria-label="Close document"
                 className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer ml-1"
               >
                 <X className="w-5 h-5" />
@@ -132,10 +169,14 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
               ref={containerRef}
               className="w-full h-full overflow-auto flex items-center justify-center p-4 custom-scrollbar"
             >
-              {isImage ? (
+              {loadError ? (
+                <p className="text-sm font-semibold text-zinc-300">{loadError}</p>
+              ) : !src ? (
+                <p className="text-sm font-semibold text-zinc-400">Loading document...</p>
+              ) : isImage ? (
                 /* Dedicated Image Viewport with Image-only transform scaling */
                 <img
-                  src={file.fileData}
+                  src={src}
                   alt={formattedFileName}
                   style={{ 
                     transform: `scale(${zoomScale})`, 
@@ -150,26 +191,21 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
                   style={{ transform: `scale(${zoomScale})`, transformOrigin: 'center center' }}
                 >
                   <object
-                    data={`${file.fileData}#toolbar=1&navpanes=0&view=FitH`}
+                    data={`${src}#toolbar=1&navpanes=0&view=FitH`}
                     type="application/pdf"
                     className="w-full h-full rounded-xl border border-zinc-800 bg-white shadow-2xl"
                   >
-                    <iframe
-                      src={`${file.fileData}#toolbar=1&navpanes=0&view=FitH`}
-                      className="w-full h-full rounded-xl border border-zinc-800 bg-white"
-                      title={formattedFileName}
-                    >
-                      <div className="p-8 text-center text-zinc-300 space-y-3 bg-zinc-900 rounded-xl">
-                        <p className="text-sm font-semibold">PDF Preview is not supported natively in this browser window.</p>
-                        <button
-                          onClick={handleDownload}
-                          className="btn-primary text-xs py-2 px-4 inline-flex items-center space-x-2"
-                        >
-                          <Download className="w-4 h-4" />
-                          <span>Download {formattedFileName}</span>
-                        </button>
-                      </div>
-                    </iframe>
+                    <div className="p-8 text-center text-zinc-300 space-y-3 bg-zinc-900 rounded-xl">
+                      <p className="text-sm font-semibold">PDF preview is not supported in this browser.</p>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        icon={Download}
+                        onClick={handleDownload}
+                      >
+                        Download {formattedFileName}
+                      </Button>
+                    </div>
                   </object>
                 </div>
               )}

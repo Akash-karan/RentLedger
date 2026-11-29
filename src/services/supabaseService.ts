@@ -1,263 +1,305 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
-import { storageService } from './storageService';
-import { House, Payment, CurrencySymbol } from '../types';
+import { House, Payment, RoomDetails, AddressProofFile, ShareRole } from '../types';
+
+const PROOF_BUCKET = 'address-proofs';
+const PAGE_SIZE = 1000;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const isUuid = (value: string | undefined | null): boolean => Boolean(value && UUID_PATTERN.test(value));
+
+export class DataError extends Error {}
+
+const friendlyError = (error: { code?: string; message?: string } | null | undefined, fallback: string): DataError => {
+  if (!error) return new DataError(fallback);
+  if (error.code === '42501' || /row-level security/i.test(error.message || '')) {
+    return new DataError("You don't have permission to change this property.");
+  }
+  if (error.code === '23514') return new DataError('Some values are invalid or too long.');
+  if (error.code === '23505') return new DataError('This record already exists.');
+  if (/fetch|network/i.test(error.message || '')) return new DataError('Network error. Check your connection and try again.');
+  return new DataError(fallback);
+};
+
+const dataUrlToBlob = (dataUrl: string): Blob => {
+  const [header, base64] = dataUrl.split(',');
+  const mime = header.match(/data:([^;]+)/)?.[1] || 'application/octet-stream';
+  const bytes = atob(base64);
+  const buffer = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) buffer[i] = bytes.charCodeAt(i);
+  return new Blob([buffer], { type: mime });
+};
+
+const safeFileName = (name: string): string =>
+  name.normalize('NFKD').replace(/[^\w.-]+/g, '_').replace(/_+/g, '_').slice(-80) || 'document';
+
+const mapRoom = (r: any): RoomDetails => {
+  const proofRef: string | null = r.tenant_address_proof_url;
+  let proofFile: AddressProofFile | undefined;
+  if (proofRef) {
+    const isLegacyInline = proofRef.startsWith('data:');
+    proofFile = {
+      fileName: r.tenant_address_proof_name || 'Tenant_Document',
+      fileType: r.tenant_address_proof_mime || (isLegacyInline ? proofRef.slice(5, proofRef.indexOf(';')) : 'application/pdf'),
+      fileSize: r.tenant_address_proof_size ?? undefined,
+      ...(isLegacyInline ? { fileData: proofRef } : { storagePath: proofRef }),
+    };
+  }
+  return {
+    id: r.id,
+    name: r.name,
+    monthlyRent: Number(r.monthly_rent) || 0,
+    advanceAmount: r.advance_amount !== null && r.advance_amount !== undefined ? Number(r.advance_amount) : undefined,
+    tenantName: r.tenant_name || undefined,
+    tenantPhone: r.tenant_phone || undefined,
+    tenantCountryCode: r.tenant_country_code || '+91',
+    tenantAddressProofType: r.tenant_address_proof_type || undefined,
+    tenantAddressProof: r.tenant_address_proof_type || undefined,
+    tenantAddressProofFile: proofFile,
+    isOccupied: Boolean(r.tenant_name && r.tenant_name.trim().length > 0),
+  };
+};
+
+const mapPayment = (p: any): Payment => ({
+  id: p.id,
+  houseId: p.house_id,
+  room: p.room_name || undefined,
+  amount: Number(p.amount) || 0,
+  paymentDate: p.payment_date,
+  paymentMode: p.payment_mode,
+  status: p.status,
+  notes: p.notes || undefined,
+  createdAt: p.created_at,
+  updatedAt: p.updated_at,
+});
+
+const houseRow = (house: House) => ({
+  name: house.name,
+  address: house.address || null,
+  location: house.location || null,
+  due_day: house.dueDay,
+  rooms: (house.roomsDetails && house.roomsDetails.length > 0
+    ? house.roomsDetails.map((r) => r.name)
+    : house.rooms) || [],
+});
+
+const paymentRow = (payment: Payment) => ({
+  id: payment.id,
+  house_id: payment.houseId,
+  room_name: payment.room || null,
+  amount: payment.amount,
+  payment_date: payment.paymentDate,
+  payment_mode: payment.paymentMode,
+  status: payment.status,
+  notes: payment.notes || null,
+});
+
+async function fetchAllPayments(): Promise<Payment[]> {
+  const all: Payment[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from('payments')
+      .select('*')
+      .order('payment_date', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw friendlyError(error, 'Could not load payments.');
+    all.push(...(data || []).map(mapPayment));
+    if (!data || data.length < PAGE_SIZE) return all;
+  }
+}
+
+async function uploadProof(houseId: string, roomId: string, file: AddressProofFile): Promise<AddressProofFile> {
+  if (!file.fileData || file.storagePath) return file;
+  const blob = dataUrlToBlob(file.fileData);
+  const path = `${houseId}/${roomId}/${Date.now()}-${safeFileName(file.fileName)}`;
+  const { error } = await supabase.storage.from(PROOF_BUCKET).upload(path, blob, {
+    contentType: blob.type,
+    upsert: false,
+  });
+  if (error) {
+    if (/size|too large/i.test(error.message)) throw new DataError('The ID document is larger than 5 MB.');
+    if (/mime|type/i.test(error.message)) throw new DataError('The ID document must be a PDF, JPG, PNG or WebP file.');
+    throw new DataError('Could not upload the ID document. Please try again.');
+  }
+  return { fileName: file.fileName, fileType: blob.type, fileSize: file.fileSize ?? blob.size, storagePath: path };
+}
+
+async function removeProofs(paths: string[]): Promise<void> {
+  const storagePaths = paths.filter((p) => p && !p.startsWith('data:'));
+  if (storagePaths.length === 0) return;
+  const { error } = await supabase.storage.from(PROOF_BUCKET).remove(storagePaths);
+  if (error) console.warn('Could not remove old ID documents', error.message);
+}
 
 export const supabaseService = {
   isConfigured(): boolean {
     return isSupabaseConfigured();
   },
 
-  async fetchHouses(userEmail?: string): Promise<House[]> {
-    if (!isSupabaseConfigured()) {
-      return storageService.getHouses();
+  /** Everything the signed-in user can see. RLS decides which rows come back. */
+  async fetchAll(userId: string): Promise<{ houses: House[]; payments: Payment[] }> {
+    const [housesRes, sharesRes, payments] = await Promise.all([
+      supabase.from('houses').select('*, room_rows:rooms(*)').order('created_at', { ascending: false }),
+      supabase.from('property_shares').select('house_id, role, owner_user_id').neq('owner_user_id', userId),
+      fetchAllPayments(),
+    ]);
+
+    if (housesRes.error) throw friendlyError(housesRes.error, 'Could not load properties.');
+    if (sharesRes.error) throw friendlyError(sharesRes.error, 'Could not load shared properties.');
+
+    const roleByHouse = new Map<string, ShareRole>();
+    for (const s of sharesRes.data || []) {
+      // Editor wins if the user was shared the same house twice (by id and by email).
+      if (roleByHouse.get(s.house_id) !== 'editor') roleByHouse.set(s.house_id, s.role as ShareRole);
     }
 
-    try {
-      const { data: authData } = await supabase.auth.getUser();
-      const userId = authData?.user?.id;
-      const cleanEmail = (userEmail || authData?.user?.email)?.trim().toLowerCase();
-
-      // Fetch shared house IDs first
-      let sharedHouseIds: string[] = [];
-      if (userId || cleanEmail) {
-        let query = supabase.from('property_shares').select('house_id');
-        if (userId && cleanEmail) {
-          query = query.or(`shared_with_user_id.eq.${userId},shared_with_email.eq.${cleanEmail}`);
-        } else if (userId) {
-          query = query.eq('shared_with_user_id', userId);
-        } else if (cleanEmail) {
-          query = query.eq('shared_with_email', cleanEmail);
-        }
-        const { data: shareRows } = await query;
-        if (shareRows) {
-          sharedHouseIds = shareRows.map(s => s.house_id);
-        }
-      }
-
-      let housesQuery = supabase.from('houses').select('*');
-      if (userId) {
-        if (sharedHouseIds.length > 0) {
-          housesQuery = housesQuery.or(`user_id.eq.${userId},id.in.("${sharedHouseIds.join('","')}")`);
-        } else {
-          housesQuery = housesQuery.eq('user_id', userId);
-        }
-      } else if (sharedHouseIds.length > 0) {
-        housesQuery = housesQuery.in('id', sharedHouseIds);
-      }
-
-      const { data: housesData, error: houseErr } = await housesQuery.order('created_at', { ascending: false });
-
-      if (houseErr) throw houseErr;
-      if (!housesData) return storageService.getHouses();
-
-      const { data: roomsData } = await supabase.from('rooms').select('*');
-
-      const roomMap = new Map<string, any[]>();
-      if (roomsData) {
-        roomsData.forEach(r => {
-          const list = roomMap.get(r.house_id) || [];
-          list.push({
-            id: r.id,
-            name: r.name,
-            monthlyRent: Number(r.monthly_rent) || 0,
-            advanceAmount: r.advance_amount !== null ? Number(r.advance_amount) : undefined,
-            tenantName: r.tenant_name || undefined,
-            tenantPhone: r.tenant_phone || undefined,
-            tenantCountryCode: r.tenant_country_code || '+91',
-            tenantAddressProofType: r.tenant_address_proof_type || undefined,
-            tenantAddressProof: r.tenant_address_proof_type || undefined,
-            tenantAddressProofFile: r.tenant_address_proof_url ? {
-              fileName: r.tenant_address_proof_type ? `${r.tenant_address_proof_type.replace(/\s+/g, '_')}_Document.pdf` : 'Tenant_Document.pdf',
-              fileData: r.tenant_address_proof_url,
-              fileType: 'application/pdf',
-            } : undefined,
-            isOccupied: Boolean(r.tenant_name && r.tenant_name.trim().length > 0),
-          });
-          roomMap.set(r.house_id, list);
-        });
-      }
-
-      const result: House[] = housesData.map(h => ({
+    const houses: House[] = (housesRes.data || []).map((h: any) => {
+      const isOwner = h.user_id === userId;
+      const order: string[] = h.rooms || [];
+      const rank = (name: string) => {
+        const i = order.indexOf(name);
+        return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+      };
+      const rooms = [...(h.room_rows || [])]
+        .sort((a: any, b: any) => rank(a.name) - rank(b.name) || String(a.created_at).localeCompare(String(b.created_at)))
+        .map(mapRoom);
+      return {
         id: h.id,
         name: h.name,
-        address: h.address,
-        location: h.location,
+        address: h.address || undefined,
+        location: h.location || undefined,
         dueDay: h.due_day,
-        rooms: h.rooms || [],
-        roomsDetails: roomMap.get(h.id) || [],
+        rooms: rooms.length > 0 ? rooms.map((r) => r.name) : order,
+        roomsDetails: rooms,
         createdAt: h.created_at,
         updatedAt: h.updated_at,
-      }));
-
-      // Cache locally for instant loading
-      storageService.saveHouses(result);
-      return result;
-    } catch (err) {
-      console.warn('Supabase fetch houses error, falling back to local cache:', err);
-      return storageService.getHouses();
-    }
-  },
-
-  async saveHouse(houseData: Omit<House, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }): Promise<House> {
-    const localHouse = storageService.addOrUpdateHouse(houseData);
-
-    if (!isSupabaseConfigured()) {
-      return localHouse;
-    }
-
-    try {
-      const { data: authData } = await supabase.auth.getUser();
-      const userId = authData?.user?.id;
-
-      const nowIso = new Date().toISOString();
-      const houseRow: any = {
-        name: houseData.name,
-        address: houseData.address || null,
-        location: houseData.location || null,
-        due_day: houseData.dueDay,
-        rooms: houseData.rooms || [],
-        updated_at: nowIso,
+        isOwner,
+        userRole: isOwner ? undefined : roleByHouse.get(h.id) || 'viewer',
       };
+    });
 
-      if (userId) {
-        houseRow.user_id = userId;
-      }
-
-      let houseId = houseData.id;
-
-      if (houseId) {
-        await supabase.from('houses').update(houseRow).eq('id', houseId);
-      } else {
-        const { data, error } = await supabase.from('houses').insert({ ...houseRow, created_at: nowIso }).select().single();
-        if (error) throw error;
-        if (data) houseId = data.id;
-      }
-
-      if (houseId && houseData.roomsDetails) {
-        // Clear existing rooms for house and re-insert
-        await supabase.from('rooms').delete().eq('house_id', houseId);
-
-        const roomRows = houseData.roomsDetails.map(r => ({
-          id: r.id || `rm-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-          house_id: houseId,
-          user_id: userId || null,
-          name: r.name,
-          monthly_rent: r.monthlyRent,
-          advance_amount: r.advanceAmount !== undefined ? r.advanceAmount : null,
-          tenant_name: r.tenantName || null,
-          tenant_phone: r.tenantPhone || null,
-          tenant_country_code: r.tenantCountryCode || '+91',
-          tenant_address_proof_type: r.tenantAddressProofType || null,
-          tenant_address_proof_url: r.tenantAddressProofFile?.fileData || null,
-        }));
-
-        if (roomRows.length > 0) {
-          await supabase.from('rooms').insert(roomRows);
-        }
-      }
-
-      await this.fetchHouses();
-      return localHouse;
-    } catch (err) {
-      console.warn('Supabase save house error:', err);
-      return localHouse;
-    }
+    return { houses, payments };
   },
 
-  async deleteHouse(houseId: string): Promise<void> {
-    storageService.deleteHouse(houseId);
+  /**
+   * Creates or updates a house and its rooms. Uploads pending ID documents and
+   * deletes files and rooms that were removed. Returns the house as stored.
+   */
+  async saveHouse(house: House, isNew: boolean): Promise<House> {
+    if (!isUuid(house.id)) throw new DataError('Invalid property id.');
 
-    if (!isSupabaseConfigured()) return;
-
-    try {
-      await supabase.from('houses').delete().eq('id', houseId);
-    } catch (err) {
-      console.warn('Supabase delete house error:', err);
+    if (isNew) {
+      const { error } = await supabase.from('houses').insert({ id: house.id, ...houseRow(house) });
+      if (error) throw friendlyError(error, 'Could not create the property.');
+    } else {
+      const { data, error } = await supabase.from('houses').update(houseRow(house)).eq('id', house.id).select('id');
+      if (error) throw friendlyError(error, 'Could not update the property.');
+      if (!data || data.length === 0) throw new DataError("You don't have permission to change this property.");
     }
-  },
 
-  async fetchPayments(): Promise<Payment[]> {
-    if (!isSupabaseConfigured()) {
-      return storageService.getPayments();
+    const { data: existingRooms, error: existingError } = isNew
+      ? { data: [] as any[], error: null }
+      : await supabase.from('rooms').select('id, tenant_address_proof_url').eq('house_id', house.id);
+    if (existingError) throw friendlyError(existingError, 'Could not update rooms.');
+
+    const rooms = house.roomsDetails || [];
+    const savedRooms: RoomDetails[] = [];
+    for (const room of rooms) {
+      const proof = room.tenantAddressProofFile
+        ? await uploadProof(house.id, room.id, room.tenantAddressProofFile)
+        : undefined;
+      savedRooms.push({ ...room, tenantAddressProofFile: proof });
     }
 
-    try {
-      const { data, error } = await supabase
-        .from('payments')
-        .select('*')
-        .order('payment_date', { ascending: false });
-
-      if (error) throw error;
-      if (!data) return storageService.getPayments();
-
-      const result: Payment[] = data.map(p => ({
-        id: p.id,
-        houseId: p.house_id,
-        room: p.room_name,
-        amount: Number(p.amount) || 0,
-        paymentDate: p.payment_date,
-        paymentMode: p.payment_mode,
-        status: p.status,
-        notes: p.notes,
-        createdAt: p.created_at,
-        updatedAt: p.updated_at,
+    if (savedRooms.length > 0) {
+      const rows = savedRooms.map((r) => ({
+        id: r.id,
+        house_id: house.id,
+        name: r.name,
+        monthly_rent: r.monthlyRent,
+        advance_amount: r.advanceAmount ?? null,
+        tenant_name: r.tenantName || null,
+        tenant_phone: r.tenantPhone || null,
+        tenant_country_code: r.tenantCountryCode || '+91',
+        tenant_address_proof_type: r.tenantAddressProofType || null,
+        tenant_address_proof_url: r.tenantAddressProofFile?.storagePath || r.tenantAddressProofFile?.fileData || null,
+        tenant_address_proof_name: r.tenantAddressProofFile?.fileName || null,
+        tenant_address_proof_mime: r.tenantAddressProofFile?.fileType || null,
+        tenant_address_proof_size: r.tenantAddressProofFile?.fileSize ?? null,
       }));
-
-      storageService.savePayments(result);
-      return result;
-    } catch (err) {
-      console.warn('Supabase fetch payments error, falling back to local cache:', err);
-      return storageService.getPayments();
+      const { error } = await supabase.from('rooms').upsert(rows, { onConflict: 'id' });
+      if (error) throw friendlyError(error, 'Could not save rooms.');
     }
+
+    const keptIds = new Set(savedRooms.map((r) => r.id));
+    const keptPaths = new Set(savedRooms.map((r) => r.tenantAddressProofFile?.storagePath).filter(Boolean));
+    const removedRoomIds = (existingRooms || []).filter((r: any) => !keptIds.has(r.id)).map((r: any) => r.id);
+    if (removedRoomIds.length > 0) {
+      const { error } = await supabase.from('rooms').delete().in('id', removedRoomIds);
+      if (error) throw friendlyError(error, 'Could not remove deleted rooms.');
+    }
+    await removeProofs(
+      (existingRooms || [])
+        .map((r: any) => r.tenant_address_proof_url as string | null)
+        .filter((p): p is string => Boolean(p) && !keptPaths.has(p as string)),
+    );
+
+    return { ...house, roomsDetails: savedRooms, rooms: savedRooms.map((r) => r.name) };
   },
 
-  async savePayment(paymentData: Omit<Payment, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }): Promise<Payment> {
-    const localPayment = storageService.addOrUpdatePayment(paymentData);
+  async deleteHouse(house: House): Promise<void> {
+    const proofPaths = (house.roomsDetails || [])
+      .map((r) => r.tenantAddressProofFile?.storagePath)
+      .filter((p): p is string => Boolean(p));
+    const { data, error } = await supabase.from('houses').delete().eq('id', house.id).select('id');
+    if (error) throw friendlyError(error, 'Could not delete the property.');
+    if (!data || data.length === 0) throw new DataError('Only the property owner can delete it.');
+    await removeProofs(proofPaths);
+  },
 
-    if (!isSupabaseConfigured()) {
-      return localPayment;
-    }
-
-    try {
-      const { data: authData } = await supabase.auth.getUser();
-      const userId = authData?.user?.id;
-
-      const nowIso = new Date().toISOString();
-      const pId = paymentData.id || localPayment.id;
-
-      const row: any = {
-        id: pId,
-        house_id: paymentData.houseId,
-        user_id: userId || null,
-        room_name: paymentData.room || null,
-        amount: paymentData.amount,
-        payment_date: paymentData.paymentDate,
-        payment_mode: paymentData.paymentMode,
-        status: paymentData.status,
-        notes: paymentData.notes || null,
-        updated_at: nowIso,
-      };
-
-      const { error } = await supabase.from('payments').upsert(row);
-      if (error) throw error;
-
-      await this.fetchPayments();
-      return localPayment;
-    } catch (err) {
-      console.warn('Supabase save payment error:', err);
-      return localPayment;
-    }
+  async savePayment(payment: Payment): Promise<void> {
+    const { data, error } = await supabase.from('payments').upsert(paymentRow(payment), { onConflict: 'id' }).select('id');
+    if (error) throw friendlyError(error, 'Could not save the payment.');
+    if (!data || data.length === 0) throw new DataError("You don't have permission to record payments here.");
   },
 
   async deletePayment(paymentId: string): Promise<void> {
-    storageService.deletePayment(paymentId);
+    const { data, error } = await supabase.from('payments').delete().eq('id', paymentId).select('id');
+    if (error) throw friendlyError(error, 'Could not delete the payment.');
+    if (!data || data.length === 0) throw new DataError("You don't have permission to delete this payment.");
+  },
 
-    if (!isSupabaseConfigured()) return;
-
-    try {
-      await supabase.from('payments').delete().eq('id', paymentId);
-    } catch (err) {
-      console.warn('Supabase delete payment error:', err);
+  /**
+   * Uploads houses/payments from a backup file or this device's pre-cloud data.
+   * Every record gets a fresh id so imports never collide with existing rows.
+   */
+  async importData(houses: House[], payments: Payment[]): Promise<{ houses: number; payments: number }> {
+    const houseIdMap = new Map<string, string>();
+    let houseCount = 0;
+    for (const h of houses) {
+      const id = crypto.randomUUID();
+      houseIdMap.set(h.id, id);
+      const roomsDetails = (h.roomsDetails || []).map((r) => ({ ...r, id: crypto.randomUUID() }));
+      await this.saveHouse({ ...h, id, roomsDetails, userRole: undefined, isOwner: true }, true);
+      houseCount++;
     }
+
+    const rows = payments
+      .filter((p) => houseIdMap.has(p.houseId))
+      .map((p) => paymentRow({ ...p, id: crypto.randomUUID(), houseId: houseIdMap.get(p.houseId)! }));
+    for (let i = 0; i < rows.length; i += 500) {
+      const { error } = await supabase.from('payments').insert(rows.slice(i, i + 500));
+      if (error) throw friendlyError(error, 'Could not import payments.');
+    }
+    return { houses: houseCount, payments: rows.length };
+  },
+
+  /** Short-lived signed URL for a private ID document. */
+  async getProofUrl(storagePath: string, downloadName?: string): Promise<string> {
+    const { data, error } = await supabase.storage
+      .from(PROOF_BUCKET)
+      .createSignedUrl(storagePath, 300, downloadName ? { download: downloadName } : undefined);
+    if (error || !data?.signedUrl) throw new DataError('Could not load the document.');
+    return data.signedUrl;
   },
 };

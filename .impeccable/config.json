@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "files": [
+          "supabase/functions/**"
+        ],
+        "createdAt": "2026-11-28T17:34:46.234Z",
+        "reason": "agent decision: HTML email templates must use email-client-safe system fonts; web fonts don't load in most mail clients"
+      }
+    ]
+  }
+}

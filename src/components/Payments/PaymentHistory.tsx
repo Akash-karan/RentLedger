@@ -1,24 +1,19 @@
 import React, { useState, useMemo } from 'react';
-import { 
-  History, 
-  Search, 
-  Filter, 
-  Download, 
-  Edit3, 
-  Trash2, 
-  Building2, 
-  Calendar, 
-  ArrowUpDown,
-  FileSpreadsheet,
+import {
+  Edit3,
+  Trash2,
+  Download,
   AlertTriangle,
   X,
-  FolderOpen
 } from 'lucide-react';
-import { House, Payment, PaymentMode, PaymentStatus, CurrencySymbol } from '../../types';
+import type { ColInfo } from 'xlsx';
+import { toast } from '../Common/Toast';
+import { House, Payment, CurrencySymbol } from '../../types';
 import { currencyService } from '../../services/currencyService';
 import { formatReadableDate } from '../../utils/dateUtils';
 import { ModalPortal } from '../Common/ModalPortal';
 import { CustomSelect } from '../Common/CustomSelect';
+import { Button } from '../Common/Button';
 
 interface PaymentHistoryProps {
   payments: Payment[];
@@ -46,12 +41,26 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
 
   const houseMap = useMemo(() => new Map(houses.map(h => [h.id, h])), [houses]);
 
+  const isFiltersActive =
+    selectedHouseId !== 'all' ||
+    selectedPeriod !== 'all' ||
+    selectedMode !== 'all' ||
+    selectedStatus !== 'all' ||
+    sortBy !== 'date-desc';
+
+  const clearFilters = () => {
+    setSelectedHouseId('all');
+    setSelectedPeriod('all');
+    setSelectedMode('all');
+    setSelectedStatus('all');
+    setSortBy('date-desc');
+  };
+
+  // Unified filter — Advance behaves identically to Paid / Partial
   const filteredPayments = useMemo(() => {
     return payments.filter(p => {
-      // House filter
       if (selectedHouseId !== 'all' && p.houseId !== selectedHouseId) return false;
-      
-      // Time Period Filter
+
       if (selectedPeriod !== 'all') {
         const pDate = new Date(p.paymentDate);
         const now = new Date();
@@ -71,10 +80,7 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
         }
       }
 
-      // Mode filter
       if (selectedMode !== 'all' && p.paymentMode !== selectedMode) return false;
-
-      // Status filter
       if (selectedStatus !== 'all' && p.status !== selectedStatus) return false;
 
       return true;
@@ -87,55 +93,63 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
     });
   }, [payments, selectedHouseId, selectedPeriod, selectedMode, selectedStatus, sortBy]);
 
-  const totalFilteredAmount = useMemo(() => {
-    return filteredPayments.reduce((sum, p) => sum + p.amount, 0);
-  }, [filteredPayments]);
+  const totalFilteredAmount = useMemo(
+    () => filteredPayments.reduce((s, p) => s + p.amount, 0),
+    [filteredPayments]
+  );
 
-  const handleExportFilteredCSV = () => {
+  // Auto-fit column widths helper
+  const autoFitCols = (data: (string | number)[][]): ColInfo[] => {
+    if (data.length === 0) return [];
+    return Array.from({ length: data[0].length }, (_, ci) => {
+      const max = data.reduce((m, row) => {
+        const len = row[ci] === null || row[ci] === undefined ? 0 : String(row[ci]).length;
+        return Math.max(m, len);
+      }, 0);
+      return { wch: Math.min(max + 4, 60) };
+    });
+  };
+
+  const handleExportXLSX = async () => {
+    let XLSX: typeof import('xlsx');
+    try {
+      XLSX = await import('xlsx');
+    } catch {
+      toast.show('Could not load the Excel exporter. Check your connection.', 'error');
+      return;
+    }
     const headers = [
-      'Date',
-      'Property Name',
-      'Room / Portion',
-      'Tenant Name',
-      `Amount (${currency})`,
-      'Payment Mode',
-      'Status',
-      'Notes'
+      'Date', 'Property Name', 'Room / Portion', 'Tenant Name',
+      `Amount (${currency})`, 'Payment Mode', 'Status', 'Notes',
     ];
-
-    const rows = filteredPayments.map(p => {
+    const dataRows = filteredPayments.map(p => {
       const house = houseMap.get(p.houseId);
       const roomDetail = house?.roomsDetails?.find(r => r.name === p.room);
-      const tenantName = roomDetail?.tenantName || house?.tenantName || 'Vacant / No Tenant';
-      const readableDate = formatReadableDate(p.paymentDate);
-
+      const tenantName = roomDetail?.tenantName || house?.tenantName || 'Vacant';
+      // A leading = + - @ would be evaluated as a formula when the sheet is opened.
+      const safe = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
       return [
-        `"${readableDate.replace(/"/g, '""')}"`,
-        `"${(house?.name || 'Unknown Property').replace(/"/g, '""')}"`,
-        `"${(p.room || 'N/A').replace(/"/g, '""')}"`,
-        `"${tenantName.replace(/"/g, '""')}"`,
+        formatReadableDate(p.paymentDate),
+        safe(house?.name || 'Unknown Property'),
+        safe(p.room || 'N/A'),
+        safe(tenantName),
         p.amount,
-        `"${(p.paymentMode || '').replace(/"/g, '""')}"`,
-        `"${(p.status || '').replace(/"/g, '""')}"`,
-        `"${(p.notes || '').replace(/"/g, '""')}"`
-      ].join(',');
+        safe(p.paymentMode || ''),
+        p.status || '',
+        safe(p.notes || ''),
+      ];
     });
-
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `RentLedger_Filtered_History_${new Date().toISOString().substring(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    const allRows = [headers, ...dataRows];
+    const ws = XLSX.utils.aoa_to_sheet(allRows);
+    ws['!cols'] = autoFitCols(allRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Payment History');
+    XLSX.writeFile(wb, `Rento_Payment_History_${new Date().toISOString().substring(0, 10)}.xlsx`);
   };
 
   return (
     <div className="space-y-6 pb-12 animate-fadeIn">
-      
+
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -143,103 +157,83 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
             Payment History
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
-            Filter transactions, issue PDF receipts, and export CSV logs.
+            View, search, and manage all rent records, with easy reporting and record-keeping built in.
           </p>
         </div>
-
-        <button
-          onClick={handleExportFilteredCSV}
-          className="btn-primary text-xs sm:text-sm font-semibold py-2.5 px-4 rounded-xl flex items-center space-x-2 shadow-sm cursor-pointer self-start sm:self-auto"
-        >
-          <FileSpreadsheet className="w-4 h-4 stroke-[2.5]" />
-          <span>Export CSV ({filteredPayments.length})</span>
-        </button>
+        <Button variant="primary" icon={Download} onClick={handleExportXLSX}>
+          Export as Excel
+        </Button>
       </div>
 
       {/* Filters Bar */}
       <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-zinc-800/80 rounded-2xl p-4 shadow-sm">
-        
-        {/* Filters Grid */}
+        <div className="flex items-center justify-between mb-3">
+          <span className="text-xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider">Filters</span>
+          {isFiltersActive && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors flex items-center space-x-1.5 cursor-pointer bg-transparent"
+            >
+              <X className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+              <span>Clear</span>
+            </button>
+          )}
+        </div>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          
-          {/* Time Period Filter */}
+
           <div>
             <label className="block text-slate-400 mb-1 font-semibold text-xs">Time Period</label>
-            <CustomSelect
-              value={selectedPeriod}
-              onChange={setSelectedPeriod}
-              options={[
-                { value: 'all', label: 'All Time' },
-                { value: 'this_month', label: 'This Month' },
-                { value: 'last_month', label: 'Last Month' },
-                { value: 'last_3_months', label: 'Last 3 Months' },
-                { value: 'last_6_months', label: 'Last 6 Months' },
-                { value: 'this_year', label: 'This Year' },
-              ]}
-            />
+            <CustomSelect value={selectedPeriod} onChange={setSelectedPeriod} options={[
+              { value: 'all', label: 'All Time' },
+              { value: 'this_month', label: 'This Month' },
+              { value: 'last_month', label: 'Last Month' },
+              { value: 'last_3_months', label: 'Last 3 Months' },
+              { value: 'last_6_months', label: 'Last 6 Months' },
+              { value: 'this_year', label: 'This Year' },
+            ]} />
           </div>
 
-          {/* Property Filter */}
           <div>
             <label className="block text-slate-400 mb-1 font-semibold text-xs">Property</label>
-            <CustomSelect
-              value={selectedHouseId}
-              onChange={setSelectedHouseId}
-              options={[
-                { value: 'all', label: `All Properties (${houses.length})` },
-                ...houses.map(h => ({ value: h.id, label: h.name }))
-              ]}
-            />
+            <CustomSelect value={selectedHouseId} onChange={setSelectedHouseId} options={[
+              { value: 'all', label: `All Properties (${houses.length})` },
+              ...houses.map(h => ({ value: h.id, label: h.name })),
+            ]} />
           </div>
 
-          {/* Mode Filter */}
           <div>
             <label className="block text-slate-400 mb-1 font-semibold text-xs">Payment Mode</label>
-            <CustomSelect
-              value={selectedMode}
-              onChange={setSelectedMode}
-              options={[
-                { value: 'all', label: 'All Modes' },
-                { value: 'UPI', label: 'UPI' },
-                { value: 'Bank Transfer', label: 'Bank Transfer' },
-                { value: 'Cash', label: 'Cash' },
-                { value: 'Other', label: 'Other' },
-              ]}
-            />
+            <CustomSelect value={selectedMode} onChange={setSelectedMode} options={[
+              { value: 'all', label: 'All Modes' },
+              { value: 'UPI', label: 'UPI' },
+              { value: 'Bank Transfer', label: 'Bank Transfer' },
+              { value: 'Cash', label: 'Cash' },
+              { value: 'Other', label: 'Other' },
+            ]} />
           </div>
 
-          {/* Status Filter */}
           <div>
             <label className="block text-slate-400 mb-1 font-semibold text-xs">Status</label>
-            <CustomSelect
-              value={selectedStatus}
-              onChange={setSelectedStatus}
-              options={[
-                { value: 'all', label: 'All Statuses' },
-                { value: 'Paid', label: 'Paid' },
-                { value: 'Partial', label: 'Partial' },
-                { value: 'Advance', label: 'Advance' },
-              ]}
-            />
+            <CustomSelect value={selectedStatus} onChange={setSelectedStatus} options={[
+              { value: 'all', label: 'All Statuses' },
+              { value: 'Paid', label: 'Paid' },
+              { value: 'Partial', label: 'Partial' },
+              { value: 'Advance', label: 'Advance' },
+            ]} />
           </div>
 
-          {/* Sort By Filter */}
           <div>
             <label className="block text-slate-400 mb-1 font-semibold text-xs">Sort By</label>
-            <CustomSelect
-              value={sortBy}
-              onChange={(val) => setSortBy(val as any)}
-              options={[
-                { value: 'date-desc', label: 'Date (Newest First)' },
-                { value: 'date-asc', label: 'Date (Oldest First)' },
-                { value: 'amount-desc', label: 'Amount (Highest First)' },
-                { value: 'amount-asc', label: 'Amount (Lowest First)' },
-              ]}
-            />
+            <CustomSelect value={sortBy} onChange={(val) => setSortBy(val as any)} options={[
+              { value: 'date-desc', label: 'Date (Newest First)' },
+              { value: 'date-asc', label: 'Date (Oldest First)' },
+              { value: 'amount-desc', label: 'Amount (Highest First)' },
+              { value: 'amount-asc', label: 'Amount (Lowest First)' },
+            ]} />
           </div>
 
         </div>
-
       </div>
 
       {/* Summary Counter Bar */}
@@ -252,7 +246,6 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
             {filteredPayments.length === 1 ? 'Record' : 'Records'}
           </span>
         </div>
-
         <div className="flex items-baseline space-x-2 text-right">
           <span className="text-xs font-semibold text-slate-400 dark:text-zinc-500 uppercase tracking-wider">
             Filtered Total:
@@ -266,12 +259,8 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
       {/* Ledger Table */}
       <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden shadow-sm">
         {filteredPayments.length === 0 ? (
-          <div className="p-12 text-center bg-white dark:bg-[#141414] flex flex-col items-center justify-center">
-            <img 
-              src="/Record.png" 
-              alt="No records" 
-              className="w-[120px] h-[120px] object-contain mx-auto mb-1"
-            />
+          <div className="p-12 text-center flex flex-col items-center justify-center">
+            <img src="/Record.png" alt="No records" className="w-[120px] h-[120px] object-contain mx-auto mb-1" />
             <h3 className="font-outfit text-lg font-bold text-slate-800 dark:text-zinc-200">No Records Found</h3>
             <p className="text-sm text-slate-400 dark:text-zinc-500 mt-1 max-w-sm mx-auto font-medium">
               No rent records match your selected filter criteria.
@@ -283,7 +272,7 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
               <thead className="bg-slate-50 dark:bg-zinc-900/70 text-slate-500 dark:text-zinc-400 text-xs uppercase font-bold border-b border-slate-100 dark:border-zinc-800">
                 <tr>
                   <th className="px-4 py-3.5">Date</th>
-                  <th className="px-4 py-3.5">Property & Tenant</th>
+                  <th className="px-4 py-3.5">Property &amp; Tenant</th>
                   <th className="px-4 py-3.5">Amount</th>
                   <th className="px-4 py-3.5">Mode</th>
                   <th className="px-4 py-3.5">Status</th>
@@ -295,7 +284,7 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
                 {filteredPayments.map(p => {
                   const house = houseMap.get(p.houseId);
                   const roomDetail = house?.roomsDetails?.find(r => r.name === p.room);
-                  const tenantName = roomDetail?.tenantName || house?.tenantName || 'Vacant / No Tenant';
+                  const tenantName = roomDetail?.tenantName || house?.tenantName || 'Vacant';
 
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-zinc-900/40 transition-colors">
@@ -322,31 +311,37 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
                         <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
                           p.status === 'Paid'
                             ? 'bg-slate-200 dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700'
+                            : p.status === 'Advance'
+                            ? 'bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800'
                             : 'bg-slate-100 dark:bg-zinc-900 text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800'
                         }`}>
                           {p.status}
                         </span>
                       </td>
                       <td className="px-4 py-3.5 text-xs text-slate-500 dark:text-zinc-400 max-w-xs truncate font-medium">
-                        {p.notes || '—'}
+                        {p.notes || '---'}
                       </td>
                       <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end space-x-1">
-                          <button
-                            onClick={() => onEditPayment(p)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                            title="Edit Record"
-                          >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => setDeleteConfirmId(p.id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                            title="Delete Record"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
+                        {house?.userRole === 'viewer' ? (
+                          <span className="text-[10px] font-bold uppercase text-slate-400 dark:text-zinc-500">View only</span>
+                        ) : (
+                          <div className="flex items-center justify-end space-x-1">
+                            <button
+                              onClick={() => onEditPayment(p)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                              title="Edit Record"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => setDeleteConfirmId(p.id)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                              title="Delete Record"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );

@@ -6,7 +6,8 @@ import {
   Calendar, 
   Building2, 
   CreditCard,
-  FolderOpen
+  FolderOpen,
+  X
 } from 'lucide-react';
 import { 
   BarChart, 
@@ -43,7 +44,51 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [selectedHouseId, setSelectedHouseId] = useState('all');
-  const [selectedMode, setSelectedMode] = useState('all');
+  const [selectedRoom, setSelectedRoom] = useState('all');
+
+  const selectedHouse = useMemo(() => {
+    return houses.find(h => h.id === selectedHouseId);
+  }, [houses, selectedHouseId]);
+
+  const roomOptions = useMemo(() => {
+    if (selectedHouseId === 'all' || !selectedHouse) {
+      return [{ value: 'all', label: 'All Rooms' }];
+    }
+
+    let roomsList: string[] = [];
+    if (selectedHouse.roomsDetails && selectedHouse.roomsDetails.length > 0) {
+      roomsList = selectedHouse.roomsDetails.map(r => r.name);
+    } else if (selectedHouse.rooms && selectedHouse.rooms.length > 0) {
+      roomsList = selectedHouse.rooms;
+    }
+
+    return [
+      { value: 'all', label: 'All Rooms' },
+      ...roomsList.map(r => ({ value: r, label: r }))
+    ];
+  }, [selectedHouseId, selectedHouse]);
+
+  const handleHouseChange = (houseId: string) => {
+    setSelectedHouseId(houseId);
+    setSelectedRoom('all');
+  };
+
+  const isFiltersActive = 
+    chartFormat !== 'bar' ||
+    datePreset !== 'this_month' ||
+    customStart !== '' ||
+    customEnd !== '' ||
+    selectedHouseId !== 'all' ||
+    selectedRoom !== 'all';
+
+  const clearFilters = () => {
+    setChartFormat('bar');
+    setDatePreset('this_month');
+    setCustomStart('');
+    setCustomEnd('');
+    setSelectedHouseId('all');
+    setSelectedRoom('all');
+  };
 
   // Filter payments
   const filteredPayments = useMemo(() => {
@@ -51,11 +96,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     if (selectedHouseId !== 'all') {
       list = list.filter(p => p.houseId === selectedHouseId);
     }
-    if (selectedMode !== 'all') {
-      list = list.filter(p => p.paymentMode === selectedMode);
+    if (selectedRoom !== 'all') {
+      list = list.filter(p => p.room === selectedRoom);
     }
     return list;
-  }, [payments, datePreset, customStart, customEnd, selectedHouseId, selectedMode]);
+  }, [payments, datePreset, customStart, customEnd, selectedHouseId, selectedRoom]);
 
   // Chart datasets
   const monthlyData = useMemo(() => {
@@ -157,11 +202,24 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
       {/* 4 Dropdown Controls Bar */}
       <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-zinc-800/80 rounded-2xl p-4 shadow-sm space-y-4">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider">Filters</span>
+          {isFiltersActive && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors flex items-center space-x-1.5 cursor-pointer bg-transparent"
+            >
+              <X className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+              <span>Clear</span>
+            </button>
+          )}
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           
-          {/* 1. Chart Format Dropdown */}
+          {/* 1. Format */}
           <div>
-            <label className="block text-slate-400 mb-1 font-semibold text-xs">Chart Format</label>
+            <label className="block text-slate-400 mb-1 font-semibold text-xs">Format</label>
             <CustomSelect
               value={chartFormat}
               onChange={(val) => setChartFormat(val as ChartFormatType)}
@@ -172,7 +230,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             />
           </div>
 
-          {/* 2. Time Period Dropdown */}
+          {/* 2. Time Period */}
           <div>
             <label className="block text-slate-400 mb-1 font-semibold text-xs">Time Period</label>
             <CustomSelect
@@ -190,12 +248,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             />
           </div>
 
-          {/* 3. Filter by Property */}
+          {/* 3. Property */}
           <div>
-            <label className="block text-slate-400 mb-1 font-semibold text-xs">Filter by Property</label>
+            <label className="block text-slate-400 mb-1 font-semibold text-xs">Property</label>
             <CustomSelect
               value={selectedHouseId}
-              onChange={setSelectedHouseId}
+              onChange={handleHouseChange}
               options={[
                 { value: 'all', label: `All Properties (${houses.length})` },
                 ...houses.map(h => ({ value: h.id, label: h.name }))
@@ -203,19 +261,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             />
           </div>
 
-          {/* 4. Filter by Payment Mode */}
+          {/* 4. Room */}
           <div>
-            <label className="block text-slate-400 mb-1 font-semibold text-xs">Filter by Payment Mode</label>
+            <label className="block text-slate-400 mb-1 font-semibold text-xs">Room</label>
             <CustomSelect
-              value={selectedMode}
-              onChange={setSelectedMode}
-              options={[
-                { value: 'all', label: 'All Payment Modes' },
-                { value: 'UPI', label: 'UPI' },
-                { value: 'Bank Transfer', label: 'Bank Transfer' },
-                { value: 'Cash', label: 'Cash' },
-                { value: 'Other', label: 'Other' },
-              ]}
+              value={selectedRoom}
+              onChange={setSelectedRoom}
+              options={roomOptions}
             />
           </div>
 
@@ -289,8 +341,14 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                       formatter={(value: any) => [currencyService.formatCurrency(Number(value), currency), 'Collection']}
                       contentStyle={{ backgroundColor: '#141414', border: '1px solid #27272a', borderRadius: '12px', color: '#fff', fontSize: '12px' }}
                       itemStyle={{ color: '#ffffff' }}
+                      cursor={{ fill: 'rgba(255, 255, 255, 0.08)', radius: 6 }}
                     />
-                    <Bar dataKey="amount" fill="#a1a1aa" radius={[6, 6, 0, 0]} />
+                    <Bar 
+                      dataKey="amount" 
+                      fill="#a1a1aa" 
+                      activeBar={{ fill: '#d4d4d8' }} 
+                      radius={[6, 6, 0, 0]} 
+                    />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

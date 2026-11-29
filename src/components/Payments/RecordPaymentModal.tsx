@@ -6,6 +6,8 @@ import { currencyService } from '../../services/currencyService';
 import { formatReadableDate } from '../../utils/dateUtils';
 import { ModalPortal } from '../Common/ModalPortal';
 import { CustomSelect } from '../Common/CustomSelect';
+import { Button } from '../Common/Button';
+import { playCashSound } from '../../utils/sound';
 
 interface RecordPaymentModalProps {
   isOpen: boolean;
@@ -39,9 +41,9 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const [status, setStatus] = useState<PaymentStatus>('Paid');
   const [notes, setNotes] = useState<string>('');
 
-  // Calculate duplicate payment for same house + room + month & year
+  // Duplicate rent check: same house + room + month/year (excludes Advance payments)
   const isDuplicatePayment = useMemo(() => {
-    if (!houseId || !selectedRoom || !paymentDate) return false;
+    if (!houseId || !selectedRoom || !paymentDate || status === 'Advance') return false;
     const targetDate = new Date(paymentDate);
     if (isNaN(targetDate.getTime())) return false;
     const targetMonth = targetDate.getMonth();
@@ -50,6 +52,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     return payments.some((p) => {
       if (initialPayment && p.id === initialPayment.id) return false;
       if (p.houseId !== houseId) return false;
+      if (p.status === 'Advance') return false; // don't flag advance as rent duplicate
       const pRoom = (p.room || '').trim().toLowerCase();
       const sRoom = selectedRoom.trim().toLowerCase();
       if (pRoom !== sRoom) return false;
@@ -57,7 +60,20 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       const pDate = new Date(p.paymentDate);
       return pDate.getMonth() === targetMonth && pDate.getFullYear() === targetYear;
     });
-  }, [houseId, selectedRoom, paymentDate, payments, initialPayment]);
+  }, [houseId, selectedRoom, paymentDate, status, payments, initialPayment]);
+
+  // Duplicate advance check: any prior Advance payment for same house + room
+  const isDuplicateAdvance = useMemo(() => {
+    if (!houseId || !selectedRoom || status !== 'Advance') return false;
+    return payments.some((p) => {
+      if (initialPayment && p.id === initialPayment.id) return false;
+      if (p.houseId !== houseId) return false;
+      if (p.status !== 'Advance') return false;
+      const pRoom = (p.room || '').trim().toLowerCase();
+      const sRoom = selectedRoom.trim().toLowerCase();
+      return pRoom === sRoom;
+    });
+  }, [houseId, selectedRoom, status, payments, initialPayment]);
 
   // Dynamically compute rooms for selected house
   const selectedHouse = houses.find(h => h.id === houseId);
@@ -76,6 +92,18 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     if (roomDetail) return roomDetail.monthlyRent;
     return 3500;
   };
+
+  // Fixed rent for the selected room — ceiling for Paid / Partial
+  const fixedRent = getRoomRent(selectedHouse, selectedRoom);
+
+  // Advance amount set during property creation — pre-fill reference for Advance status
+  const roomAdvanceAmount = selectedRoomDetail?.advanceAmount ?? 0;
+
+  // Amount field is locked only when status is 'Paid' (auto-fills fixed rent)
+  const isAmountLocked = status === 'Paid';
+
+  // Ceiling for the editable amount field depending on status
+  const amountCeiling = status === 'Advance' ? roomAdvanceAmount : fixedRent;
 
   useEffect(() => {
     if (initialPayment) {
@@ -116,6 +144,22 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     }
   }, [isOpen, initialHouseId, initialPayment, houses]);
 
+  // When status changes, reset amount to the appropriate default
+  const handleStatusChange = (newStatus: PaymentStatus) => {
+    setStatus(newStatus);
+    if (!isSelectedRoomVacant) {
+      if (newStatus === 'Paid') {
+        setAmount(fixedRent);
+      } else if (newStatus === 'Advance') {
+        // Pre-fill with the room's advance amount from property creation
+        setAmount(roomAdvanceAmount > 0 ? roomAdvanceAmount : '');
+      } else {
+        // Partial: clear for user to enter
+        setAmount('');
+      }
+    }
+  };
+
   const handleHouseChange = (newHouseId: string) => {
     setHouseId(newHouseId);
     const house = houses.find(h => h.id === newHouseId);
@@ -141,87 +185,13 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     }
   };
 
-  const playCoinSound = () => {
-    try {
-      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioContextClass) return;
-      const ctx = new AudioContextClass();
-      const now = ctx.currentTime;
-
-      // 1. High Metallic Coin Clink 1 (B5 -> E6)
-      const osc1 = ctx.createOscillator();
-      const gain1 = ctx.createGain();
-      osc1.type = 'sine';
-      osc1.frequency.setValueAtTime(987.77, now);
-      osc1.frequency.exponentialRampToValueAtTime(1318.51, now + 0.08);
-      gain1.gain.setValueAtTime(0.4, now);
-      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-
-      osc1.connect(gain1);
-      gain1.connect(ctx.destination);
-      osc1.start(now);
-      osc1.stop(now + 0.35);
-
-      // 2. High Metallic Coin Clink 2 (E6 -> B6 - Super Coin "Cha-Ching")
-      const osc2 = ctx.createOscillator();
-      const gain2 = ctx.createGain();
-      osc2.type = 'triangle';
-      osc2.frequency.setValueAtTime(1318.51, now + 0.08);
-      osc2.frequency.exponentialRampToValueAtTime(1975.53, now + 0.22);
-      gain2.gain.setValueAtTime(0.45, now + 0.08);
-      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
-
-      osc2.connect(gain2);
-      gain2.connect(ctx.destination);
-      osc2.start(now + 0.08);
-      osc2.stop(now + 0.45);
-
-      // 3. Metallic Coin Resonance Overtone (F#7 Shimmer)
-      const osc3 = ctx.createOscillator();
-      const gain3 = ctx.createGain();
-      osc3.type = 'sine';
-      osc3.frequency.setValueAtTime(2959.96, now + 0.08);
-      gain3.gain.setValueAtTime(0.15, now + 0.08);
-      gain3.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
-
-      osc3.connect(gain3);
-      gain3.connect(ctx.destination);
-      osc3.start(now + 0.08);
-      osc3.stop(now + 0.5);
-
-      // 4. Subtle Cash Drawer Latch Click (Filtered White Noise)
-      const bufferSize = ctx.sampleRate * 0.04;
-      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < bufferSize; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
-      const noise = ctx.createBufferSource();
-      noise.buffer = buffer;
-
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = 3500;
-      filter.Q.value = 3;
-
-      const noiseGain = ctx.createGain();
-      noiseGain.gain.setValueAtTime(0.1, now);
-      noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
-
-      noise.connect(filter);
-      filter.connect(noiseGain);
-      noiseGain.connect(ctx.destination);
-      noise.start(now);
-      noise.stop(now + 0.04);
-    } catch (err) {
-      console.warn('AudioContext coin sound error:', err);
-    }
-  };
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (isSelectedRoomVacant || !houseId || amount === '' || Number(amount) <= 0) return;
-    if (isDuplicatePayment && notes.trim().length === 0) return;
+    if ((isDuplicatePayment || isDuplicateAdvance) && notes.trim().length === 0) return;
+
+    // Trigger instant cash sound playback
+    playCashSound();
 
     const finalMode = paymentMode === 'Other' && customPaymentMode.trim() 
       ? customPaymentMode.trim() 
@@ -237,17 +207,6 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       status,
       notes: notes.trim() || undefined,
     });
-
-    // Play synthesized coin chime sound & pop-out confetti effect
-    playCoinSound();
-    try {
-      confetti({
-        particleCount: 60,
-        spread: 70,
-        origin: { y: 0.6 },
-        colors: ['#10b981', '#fbbf24', '#3b82f6'],
-      });
-    } catch {}
 
     onClose();
   };
@@ -278,12 +237,9 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
           
           {/* FIXED HEADER */}
           <div className="px-6 py-4 border-b border-slate-100 dark:border-zinc-800/80 flex items-center justify-between shrink-0">
-            <div>
-              <h2 className="font-outfit text-lg font-bold text-slate-900 dark:text-white">
-                {initialPayment ? 'Edit Payment' : 'Record Payment'}
-              </h2>
-              <p className="text-xs text-slate-400 dark:text-zinc-500 font-medium">Log transactions and auto-generate tenant PDF receipts.</p>
-            </div>
+            <h2 className="font-outfit text-lg font-bold text-slate-900 dark:text-white">
+              {initialPayment ? 'Edit Payment' : 'Record Payment'}
+            </h2>
             <button
               type="button"
               onClick={onClose}
@@ -341,7 +297,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    Rent Amount ({currency}) *
+                    {status === 'Advance' ? `Advance Amount (${currency}) *` : `Rent Amount (${currency}) *`}
                   </label>
                   <div className="relative">
                     <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-slate-400 dark:text-zinc-500 text-sm">
@@ -349,17 +305,33 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     </span>
                     <input
                       type="number"
-                      disabled
-                      readOnly
+                      min={0}
+                      max={isAmountLocked ? undefined : amountCeiling || undefined}
+                      disabled={isSelectedRoomVacant || isAmountLocked}
+                      readOnly={isAmountLocked}
                       autoComplete="off"
-                      placeholder={isSelectedRoomVacant ? "N/A" : "0.00"}
+                      placeholder={isSelectedRoomVacant ? 'N/A' : isAmountLocked ? '0.00' : `${amountCeiling || ''}`}
                       value={isSelectedRoomVacant ? '' : amount}
-                      className="w-full form-control-plain pl-8 font-extrabold text-slate-900 dark:text-white opacity-80 bg-slate-100 dark:bg-zinc-900/60 cursor-not-allowed select-none"
+                      onChange={(e) => {
+                        if (isAmountLocked) return;
+                        const val = e.target.value === '' ? '' : Number(e.target.value);
+                        const ceiling = amountCeiling;
+                        if (val === '' || (typeof val === 'number' && (ceiling === 0 || val <= ceiling))) {
+                          setAmount(val);
+                        }
+                      }}
+                      className={`w-full form-control-plain pl-8 font-extrabold text-slate-900 dark:text-white ${
+                        isAmountLocked || isSelectedRoomVacant
+                          ? 'opacity-80 bg-slate-100 dark:bg-zinc-900/60 cursor-not-allowed select-none'
+                          : 'bg-white dark:bg-zinc-900 cursor-text'
+                      }`}
                     />
                   </div>
                   {!isSelectedRoomVacant && (
                     <span className="text-[10px] text-slate-400 dark:text-zinc-500 font-medium block mt-1">
-                      🔒 Set in Property Details
+                      {isAmountLocked
+                        ? '🔒 Fixed — set in Property Details'
+                        : 'Enter the amount you received'}
                     </span>
                   )}
                 </div>
@@ -445,7 +417,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       key={st}
                       type="button"
                       disabled={isSelectedRoomVacant}
-                      onClick={() => setStatus(st)}
+                      onClick={() => handleStatusChange(st)}
                       className={`py-1.5 rounded-lg text-xs font-bold transition-all text-center ${
                         isSelectedRoomVacant
                           ? 'opacity-50 cursor-not-allowed text-slate-400'
@@ -460,7 +432,13 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                 </div>
               </div>
 
-              {/* Duplicate Payment Caution Warning */}
+              {/* Duplicate Payment / Advance Warning */}
+              {isDuplicateAdvance && (
+                <div className="w-full p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-xs text-amber-800 dark:text-amber-300 flex items-start space-x-2 font-semibold leading-normal animate-fadeIn">
+                  <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                  <span className="flex-1 break-words">Advance already recorded for this room.</span>
+                </div>
+              )}
               {isDuplicatePayment && (
                 <div className="w-full p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-xs text-amber-800 dark:text-amber-300 flex items-start space-x-2 font-semibold leading-normal animate-fadeIn">
                   <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
@@ -471,22 +449,22 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               {/* Multiline Notes Textarea */}
               <div className={isSelectedRoomVacant ? 'opacity-50 pointer-events-none' : ''}>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                  Notes {isDuplicatePayment ? <span className="text-amber-600 dark:text-amber-400 font-bold">* (Required for duplicate entry)</span> : '(Optional)'}
+                  Notes {(isDuplicatePayment || isDuplicateAdvance) ? <span className="text-amber-600 dark:text-amber-400 font-bold">* (Required for duplicate entry)</span> : '(Optional)'}
                 </label>
                 <textarea
                   rows={3}
-                  required={isDuplicatePayment}
+                  required={isDuplicatePayment || isDuplicateAdvance}
                   disabled={isSelectedRoomVacant}
-                  placeholder={isSelectedRoomVacant ? "N/A — Vacant Room" : isDuplicatePayment ? "Enter a note explaining this duplicate entry (required)..." : "Add any record details or notes..."}
+                  placeholder={isSelectedRoomVacant ? 'N/A — Vacant Room' : (isDuplicatePayment || isDuplicateAdvance) ? 'Enter a note explaining this duplicate entry (required)...' : 'Add any record details or notes...'}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   className={`w-full form-control-plain h-auto py-2.5 resize-none font-sans focus:ring-slate-900 dark:focus:ring-zinc-400 text-sm ${
                     isSelectedRoomVacant ? 'opacity-50 cursor-not-allowed bg-slate-100 dark:bg-zinc-900/50' : ''
                   } ${
-                    isDuplicatePayment && notes.trim().length === 0 ? 'border-amber-400 focus:border-amber-500' : ''
+                    (isDuplicatePayment || isDuplicateAdvance) && notes.trim().length === 0 ? 'border-amber-400 focus:border-amber-500' : ''
                   }`}
                 />
-                {isDuplicatePayment && notes.trim().length === 0 && (
+                {(isDuplicatePayment || isDuplicateAdvance) && notes.trim().length === 0 && (
                   <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium mt-1">
                     Please enter a note explaining why this duplicate entry is recorded.
                   </p>
@@ -497,24 +475,20 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 
             {/* FIXED FOOTER */}
             <div className="px-6 py-4 border-t border-slate-100 dark:border-zinc-800/80 flex items-center justify-end space-x-3 shrink-0 bg-white dark:bg-[#141414] rounded-b-2xl">
-              <button
+              <Button
                 type="button"
+                variant="secondary"
                 onClick={onClose}
-                className="form-btn text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-900 text-sm font-semibold"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
-                disabled={selectedHouse?.userRole === 'viewer' || isSelectedRoomVacant || !houseId || amount === '' || Number(amount) <= 0 || (isDuplicatePayment && notes.trim().length === 0)}
-                className={`btn-primary text-sm font-semibold ${
-                  selectedHouse?.userRole === 'viewer' || isSelectedRoomVacant || !houseId || amount === '' || Number(amount) <= 0 || (isDuplicatePayment && notes.trim().length === 0)
-                    ? 'opacity-50 cursor-not-allowed pointer-events-none'
-                    : ''
-                }`}
+                variant="primary"
+                disabled={selectedHouse?.userRole === 'viewer' || isSelectedRoomVacant || !houseId || amount === '' || Number(amount) <= 0 || ((isDuplicatePayment || isDuplicateAdvance) && notes.trim().length === 0)}
               >
-                <span>{initialPayment ? 'Save Changes' : 'Save Payment'}</span>
-              </button>
+                {initialPayment ? 'Save Changes' : 'Save Payment'}
+              </Button>
             </div>
 
           </form>

@@ -1,415 +1,364 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense, lazy } from 'react';
 import { Navbar } from './components/Layout/Navbar';
-import { LandingView } from './components/Landing/LandingView';
 import { DashboardView } from './components/Dashboard/DashboardView';
 import { HouseManagement } from './components/Houses/HouseManagement';
 import { PropertyFormView } from './components/Houses/PropertyFormView';
 import { RecordPaymentModal } from './components/Payments/RecordPaymentModal';
-import { PaymentHistory } from './components/Payments/PaymentHistory';
-import { AnalyticsView } from './components/Analytics/AnalyticsView';
 import { SettingsView } from './components/Settings/SettingsView';
 import { AuthModal } from './components/Auth/AuthModal';
 import { OnboardingModal } from './components/Auth/OnboardingModal';
-import { AcceptInviteModal } from './components/Houses/AcceptInviteModal';
+import { ResetPasswordModal } from './components/Auth/ResetPasswordModal';
+import { ErrorBoundary } from './components/Common/ErrorBoundary';
 import { House, Payment, CurrencySymbol } from './types';
 import { storageService } from './services/storageService';
 import { supabaseService } from './services/supabaseService';
-import { supabase, isSupabaseConfigured } from './services/supabaseClient';
+import { supabase, isSupabaseConfigured, initialAuthUrlError } from './services/supabaseClient';
+import { AppUser, OwnerProfile, authService } from './services/authService';
 import { analyticsService } from './services/analyticsService';
 import { currencyService } from './services/currencyService';
-import { shareService } from './services/shareService';
-
 import { Toaster, toast } from './components/Common/Toast';
 
-import { extractUserFullName } from './types';
+const LandingView = lazy(() => import('./components/Landing/LandingView').then((m) => ({ default: m.LandingView })));
+const PaymentHistory = lazy(() => import('./components/Payments/PaymentHistory').then((m) => ({ default: m.PaymentHistory })));
+const AnalyticsView = lazy(() => import('./components/Analytics/AnalyticsView').then((m) => ({ default: m.AnalyticsView })));
 
-const isProfileComplete = (user: any) => {
-  if (!user) return false;
-  try {
-    const saved = localStorage.getItem('rentledger_owner_profile_v1');
-    if (!saved) return false;
-    const parsed = JSON.parse(saved);
-    return Boolean(parsed.name && parsed.name.trim().length > 0 && parsed.phone && parsed.phone.trim().length > 0);
-  } catch {
-    return false;
-  }
-};
+const APP_TABS = ['dashboard', 'houses', 'add-property', 'history', 'analytics', 'settings'];
+const cloud = isSupabaseConfigured();
 
-const getInitialUser = (): any => {
-  try {
-    const sbKey = Object.keys(localStorage).find(k => k.startsWith('sb-') && k.endsWith('-auth-token'));
-    if (sbKey) {
-      const raw = localStorage.getItem(sbKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed?.user) return parsed.user;
-      }
-    }
-    const demo = localStorage.getItem('rentledger_demo_user');
-    if (demo) return JSON.parse(demo);
-  } catch (e) {
-    console.warn('Initial user parse warning:', e);
-  }
-  return null;
-};
-
-const getSavedActiveTab = (isLoggedIn: boolean): string => {
+const getSavedActiveTab = (): string => {
   try {
     const saved = sessionStorage.getItem('rentledger_active_tab');
-    if (saved && saved !== 'landing') return saved;
+    if (saved && APP_TABS.includes(saved)) return saved;
   } catch {}
-  return isLoggedIn ? 'dashboard' : 'landing';
+  return 'dashboard';
 };
 
+const errorMessage = (err: unknown, fallback: string): string =>
+  err instanceof Error && err.message ? err.message : fallback;
+
+const ViewFallback = () => (
+  <div className="py-24 text-center text-xs font-semibold text-slate-400 dark:text-zinc-500">Loading...</div>
+);
+
 export function App() {
-  const initialUser = useMemo(() => getInitialUser(), []);
-  const [user, setUser] = useState<any>(initialUser);
-  const [activeTab, setActiveTabState] = useState<string>(() => getSavedActiveTab(Boolean(initialUser)));
-  const [isDarkMode, setIsDarkMode] = useState<boolean>(true);
-  const [currency, setCurrencyState] = useState<CurrencySymbol>(() => storageService.getCurrency(initialUser?.email));
+  const [user, setUser] = useState<AppUser | null>(() => (cloud ? null : authService.getDemoUser()));
+  const [authReady, setAuthReady] = useState(!cloud);
+  const [activeTab, setActiveTabState] = useState<string>(getSavedActiveTab);
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('rentledger_theme');
+      return saved !== null ? saved === 'dark' : true;
+    } catch {
+      return true;
+    }
+  });
 
-  const setActiveTab = (tab: string | ((prev: string) => string)) => {
-    setActiveTabState((prev) => {
-      const nextTab = typeof tab === 'function' ? tab(prev) : tab;
-      try {
-        sessionStorage.setItem('rentledger_active_tab', nextTab);
-      } catch {}
-      return nextTab;
-    });
-  };
+  const [houses, setHouses] = useState<House[]>([]);
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const [dataStatus, setDataStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [currency, setCurrencyState] = useState<CurrencySymbol>('₹');
 
-  const [houses, setHouses] = useState<House[]>(() => storageService.getHouses(initialUser?.email));
-  const [payments, setPayments] = useState<Payment[]>(() => storageService.getPayments(initialUser?.email));
-
-  // Auth State
-  const [isAuthOpen, setIsAuthOpen] = useState<boolean>(false);
-  const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
-
-  // Invite Token URL State
-  const [inviteToken, setInviteToken] = useState<string | null>(null);
-
-  // Modal states
-  const [isRecordPaymentOpen, setIsRecordPaymentOpen] = useState<boolean>(false);
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [isRecoveryOpen, setIsRecoveryOpen] = useState(false);
+  const [isRecordPaymentOpen, setIsRecordPaymentOpen] = useState(false);
   const [preselectedHouseId, setPreselectedHouseId] = useState<string | undefined>(undefined);
   const [editingPayment, setEditingPayment] = useState<Payment | null>(null);
 
-  // Detect ?invite_token=... URL param on app launch
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get('invite_token');
-    if (token) {
-      setInviteToken(token);
-    }
-  }, []);
+  const loadSeq = useRef(0);
+  const userId = user?.id;
+  const userEmail = user?.email || '';
 
-  // Helper to sync user profile from Google / OAuth metadata
-  const syncGoogleUserProfile = (currentUser: any) => {
-    if (!currentUser) return;
-    const fullName = extractUserFullName(currentUser);
-    if (fullName) {
-      try {
-        const saved = localStorage.getItem('rentledger_owner_profile_v1');
-        const parsed = saved ? JSON.parse(saved) : {};
-        if (!parsed.name || parsed.name === 'User' || parsed.name !== fullName) {
-          parsed.name = fullName;
-          parsed.email = currentUser.email || parsed.email;
-          localStorage.setItem('rentledger_owner_profile_v1', JSON.stringify(parsed));
-        }
-      } catch (e) {
-        console.error('Failed to sync profile name:', e);
-      }
-    }
+  const setActiveTab = (tab: string) => {
+    setActiveTabState(tab);
+    try {
+      sessionStorage.setItem('rentledger_active_tab', tab);
+    } catch {}
   };
 
-  // Check onboarding & route user into dashboard on login
+  // Theme
   useEffect(() => {
-    if (user) {
-      syncGoogleUserProfile(user);
-      if (!isProfileComplete(user)) {
-        setShowOnboarding(true);
-      } else {
-        setShowOnboarding(false);
-      }
-    } else {
-      setShowOnboarding(false);
-      setActiveTabState('landing');
-    }
-  }, [user]);
-
-  const handleOnboardingComplete = (profileData: { name: string; phone: string; email: string; location: string }) => {
-    localStorage.setItem('rentledger_owner_profile_v1', JSON.stringify(profileData));
-    setShowOnboarding(false);
-    setActiveTab('dashboard');
-  };
-
-  // Initialize live exchange rates & auth state
-  useEffect(() => {
-    currencyService.fetchLiveRates();
-
-    const getStoredDemoUser = () => {
-      try {
-        const saved = localStorage.getItem('rentledger_demo_user');
-        return saved ? JSON.parse(saved) : null;
-      } catch {
-        return null;
-      }
-    };
-
-    if (isSupabaseConfigured()) {
-      supabase.auth.getUser().then(({ data }) => {
-        const currentUser = data?.user || getStoredDemoUser();
-        if (currentUser) {
-          syncGoogleUserProfile(currentUser);
-          setUser(currentUser);
-        }
-      });
-
-      const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
-        const currentUser = session?.user ?? getStoredDemoUser();
-        if (currentUser) {
-          syncGoogleUserProfile(currentUser);
-        }
-
-        if (event === 'SIGNED_OUT') {
-          localStorage.removeItem('rentledger_demo_user');
-          sessionStorage.removeItem('rentledger_active_tab');
-          setUser(null);
-          setActiveTabState('landing');
-        } else if (event === 'SIGNED_IN') {
-          setUser(currentUser);
-        } else {
-          setUser(currentUser);
-        }
-        loadData();
-      });
-
-      return () => {
-        authListener.subscription.unsubscribe();
-      };
-    } else {
-      const demoUser = getStoredDemoUser();
-      if (demoUser) {
-        syncGoogleUserProfile(demoUser);
-        setUser(demoUser);
-      }
-    }
-  }, []);
-
-  const handleSignOut = async () => {
-    localStorage.removeItem('rentledger_demo_user');
-    if (isSupabaseConfigured()) {
-      await supabase.auth.signOut();
-    }
-    setUser(null);
-    setActiveTab('landing');
-  };
-
-  // Sync dark mode class on HTML document element
-  useEffect(() => {
-    if (isDarkMode) {
-      document.documentElement.classList.add('dark');
-      document.documentElement.classList.remove('light');
-    } else {
-      document.documentElement.classList.remove('dark');
-      document.documentElement.classList.add('light');
-    }
+    const root = document.documentElement;
+    root.classList.toggle('dark', isDarkMode);
+    root.classList.toggle('light', !isDarkMode);
+    try {
+      localStorage.setItem('rentledger_theme', isDarkMode ? 'dark' : 'light');
+    } catch {}
   }, [isDarkMode]);
 
-  // Helper to safely merge local and remote houses without losing unsynced local properties
-  const mergeHouses = (local: House[], remote: House[]): House[] => {
-    const map = new Map<string, House>();
-    remote.forEach((h) => map.set(h.id, h));
-    local.forEach((h) => {
-      const existing = map.get(h.id);
-      if (!existing) {
-        map.set(h.id, h);
+  // One-time cleanup, exchange rates, and errors returned from auth email links
+  useEffect(() => {
+    authService.purgeLegacyBrowserSecrets();
+    currencyService.fetchLiveRates();
+    if (initialAuthUrlError) {
+      toast.show(initialAuthUrlError, 'error', 7000);
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }, []);
+
+  // Supabase session: only verified accounts get in
+  useEffect(() => {
+    if (!cloud) return;
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') setIsRecoveryOpen(true);
+
+      const sessionUser = session?.user ?? null;
+      if (sessionUser && !sessionUser.email_confirmed_at) {
+        // Supabase calls must not run inside this callback.
+        setTimeout(() => supabase.auth.signOut({ scope: 'local' }), 0);
+        toast.show('Please verify your email address, then sign in.', 'info', 6000);
+        setUser(null);
       } else {
-        const localTime = new Date(h.updatedAt || 0).getTime();
-        const remoteTime = new Date(existing.updatedAt || 0).getTime();
-        if (localTime >= remoteTime) {
-          map.set(h.id, h);
-        }
+        setUser((prev) =>
+          prev && sessionUser && prev.id === sessionUser.id && prev.updated_at === sessionUser.updated_at ? prev : sessionUser,
+        );
       }
+      setAuthReady(true);
     });
-    return Array.from(map.values());
-  };
+    return () => data.subscription.unsubscribe();
+  }, []);
 
-  const mergePayments = (local: Payment[], remote: Payment[]): Payment[] => {
-    const map = new Map<string, Payment>();
-    remote.forEach((p) => map.set(p.id, p));
-    local.forEach((p) => {
-      const existing = map.get(p.id);
-      if (!existing) {
-        map.set(p.id, p);
-      } else {
-        const localTime = new Date(p.updatedAt || 0).getTime();
-        const remoteTime = new Date(existing.updatedAt || 0).getTime();
-        if (localTime >= remoteTime) {
-          map.set(p.id, p);
-        }
-      }
-    });
-    return Array.from(map.values());
-  };
-
-  // Load initial data (instant local display + silent background Supabase sync)
-  const loadData = async () => {
-    const userEmail = user?.email;
-
-    // 1. INSTANT 0ms DISPLAY from local cache scoped to this user email
-    let localHouses = storageService.getHouses(userEmail);
-    let localPayments = storageService.getPayments(userEmail);
-    setCurrencyState(storageService.getCurrency(userEmail));
-
+  // Route into the app on sign-in, back to landing on sign-out
+  useEffect(() => {
     if (user) {
-      localHouses = localHouses.map(h => ({ ...h, isOwner: h.isOwner ?? true }));
+      setIsAuthOpen(false);
+      if (!APP_TABS.includes(activeTab)) setActiveTab('dashboard');
+    } else if (authReady) {
+      setHouses([]);
+      setPayments([]);
+      setDataStatus('idle');
     }
-    setHouses(localHouses);
-    setPayments(localPayments);
+  }, [userId, authReady]);
 
-    // 2. BACKGROUND HYDRATION (Supabase async sync)
-    if (supabaseService.isConfigured()) {
-      try {
-        if (user) {
-          await shareService.syncPendingInvitesForUser(user.id, user.email);
-        }
-        let baseHouses = await supabaseService.fetchHouses(user?.email);
-        let basePayments = await supabaseService.fetchPayments();
+  /** Uploads properties stored only in this browser by earlier versions of the app. */
+  const migrateLegacyLocalData = async (uid: string, email: string) => {
+    const flag = `rentledger_migrated_v5_${uid}`;
+    if (!email || localStorage.getItem(flag)) return;
 
-        if (user) {
-          const shares = await shareService.getSharesForUser(user.id, user.email);
-          const shareMap = new Map(shares.map(s => [s.houseId, s]));
-
-          baseHouses = baseHouses.map(h => {
-            const share = shareMap.get(h.id);
-            if (share && share.ownerUserId !== user.id && share.sharedWithEmail?.toLowerCase() === user.email?.toLowerCase()) {
-              return { ...h, userRole: share.role, isOwner: false };
-            }
-            return { ...h, isOwner: true };
-          });
-        }
-
-        // Merge to ensure no unsynced local properties/payments are deleted
-        const mergedHouses = mergeHouses(localHouses, baseHouses);
-        const mergedPayments = mergePayments(localPayments, basePayments);
-
-        setHouses(mergedHouses);
-        setPayments(mergedPayments);
-        // Save to local cache for instant sub-sequent loads
-        storageService.saveHouses(mergedHouses, userEmail);
-        storageService.savePayments(mergedPayments, userEmail);
-      } catch (err) {
-        console.warn('Background sync warning:', err);
-      }
+    const legacyHouses = storageService.getHouses(email).filter((h) => h.isOwner !== false && !h.userRole);
+    const legacyPayments = storageService.getPayments(email);
+    let moved = 0;
+    for (const house of legacyHouses) {
+      await supabaseService.importData([house], legacyPayments.filter((p) => p.houseId === house.id));
+      moved++;
+      // Persist progress so a retry never uploads the same property twice.
+      storageService.saveHouses(storageService.getHouses(email).filter((h) => h.id !== house.id), email);
     }
+    storageService.clearLegacyData(email);
+    localStorage.setItem(flag, '1');
+    if (moved > 0) toast.show(`Moved ${moved} ${moved === 1 ? 'property' : 'properties'} from this device to your account`);
   };
+
+  const loadData = useCallback(async () => {
+    if (!userId) return;
+    if (!cloud) {
+      setHouses(storageService.getHouses(userEmail));
+      setPayments(storageService.getPayments(userEmail));
+      setDataStatus('ready');
+      return;
+    }
+
+    const requestId = ++loadSeq.current;
+    setDataStatus((s) => (s === 'ready' ? s : 'loading'));
+    try {
+      await migrateLegacyLocalData(userId, userEmail);
+      const data = await supabaseService.fetchAll(userId);
+      if (requestId !== loadSeq.current) return;
+      setHouses(data.houses);
+      setPayments(data.payments);
+      storageService.writeCache(userId, data.houses, data.payments);
+      setDataStatus('ready');
+    } catch (err) {
+      if (requestId !== loadSeq.current) return;
+      setDataStatus('error');
+      toast.show(errorMessage(err, 'Could not load your data.'), 'error', 6000);
+    }
+  }, [userId, userEmail]);
 
   useEffect(() => {
+    if (!userId) return;
+    setCurrencyState(storageService.getCurrency(userEmail));
+    if (cloud) {
+      const cached = storageService.readCache(userId);
+      setHouses(cached?.houses || []);
+      setPayments(cached?.payments || []);
+      setDataStatus(cached ? 'ready' : 'loading');
+    }
     loadData();
-  }, [user]);
+  }, [userId]);
 
   const setCurrency = (c: CurrencySymbol) => {
     setCurrencyState(c);
-    storageService.setCurrency(c, user?.email);
+    storageService.setCurrency(c, userEmail);
   };
 
-  // Summary Metrics
-  const summaryMetrics = useMemo(() => {
-    return analyticsService.getSummaryMetrics(houses, payments);
-  }, [houses, payments]);
+  const summaryMetrics = useMemo(() => analyticsService.getSummaryMetrics(houses, payments), [houses, payments]);
 
-  // Handlers for House operations (Optimistic Instant 0ms UI Updates)
-  const handleAddHouse = (houseData: Omit<House, 'id' | 'createdAt' | 'updatedAt'>) => {
+  // ---- Persistence helpers ----
+
+  const saveDemoState = (nextHouses: House[] | null, nextPayments: Payment[] | null) => {
+    const ok =
+      (nextHouses ? storageService.saveHouses(nextHouses, userEmail) : true) &&
+      (nextPayments ? storageService.savePayments(nextPayments, userEmail) : true);
+    if (!ok) toast.show('Browser storage is full. Recent changes may not be kept after reload.', 'error', 6000);
+  };
+
+  const handleWriteError = (err: unknown, fallback: string) => {
+    toast.show(errorMessage(err, fallback), 'error', 6000);
+    loadData();
+  };
+
+  // ---- House operations (optimistic, then confirmed by the server) ----
+
+  const handleAddHouse = async (houseData: Omit<House, 'id' | 'createdAt' | 'updatedAt'>) => {
     const now = new Date().toISOString();
-    const newHouse: House = {
-      ...houseData,
-      id: 'house_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8),
-      createdAt: now,
-      updatedAt: now,
-      isOwner: true,
-    };
+    const newHouse: House = { ...houseData, id: crypto.randomUUID(), createdAt: now, updatedAt: now, isOwner: true };
+    const next = [newHouse, ...houses];
+    setHouses(next);
 
-    // 1. Update UI state & local storage instantly
-    setHouses((prev) => {
-      const updatedList = [newHouse, ...prev.filter(h => h.id !== newHouse.id)];
-      storageService.saveHouses(updatedList, user?.email);
-      return updatedList;
-    });
-    toast.show('Property created');
-
-    // 2. Sync to backend asynchronously in background
-    supabaseService.saveHouse(newHouse).catch((err) => console.error('Failed to sync house:', err));
+    if (!cloud) {
+      saveDemoState(next, null);
+      toast.show('Property created');
+      return;
+    }
+    try {
+      const saved = await supabaseService.saveHouse(newHouse, true);
+      setHouses((prev) => prev.map((h) => (h.id === saved.id ? saved : h)));
+      toast.show('Property created');
+    } catch (err) {
+      handleWriteError(err, 'Could not create the property.');
+    }
   };
 
-  const handleEditHouse = (houseData: House) => {
+  const handleEditHouse = async (houseData: House) => {
     const updated: House = { ...houseData, updatedAt: new Date().toISOString() };
-    
-    // 1. Update UI state & local storage instantly
-    setHouses((prev) => {
-      const updatedList = prev.map((h) => (h.id === updated.id ? updated : h));
-      storageService.saveHouses(updatedList, user?.email);
-      return updatedList;
-    });
-    toast.show('Property updated');
+    const next = houses.map((h) => (h.id === updated.id ? updated : h));
+    setHouses(next);
 
-    // 2. Sync to backend asynchronously in background
-    supabaseService.saveHouse(updated).catch((err) => console.error('Failed to sync house:', err));
+    if (!cloud) {
+      saveDemoState(next, null);
+      toast.show('Property updated');
+      return;
+    }
+    try {
+      const saved = await supabaseService.saveHouse(updated, false);
+      setHouses((prev) => prev.map((h) => (h.id === saved.id ? saved : h)));
+      toast.show('Property updated');
+    } catch (err) {
+      handleWriteError(err, 'Could not update the property.');
+    }
   };
 
-  const handleDeleteHouse = (houseId: string) => {
-    // 1. Update UI state & local storage instantly
-    setHouses((prev) => {
-      const updatedList = prev.filter((h) => h.id !== houseId);
-      storageService.saveHouses(updatedList, user?.email);
-      return updatedList;
-    });
-    storageService.deleteHouse(houseId, user?.email);
-    toast.show('Property deleted');
+  const handleDeleteHouse = async (houseId: string) => {
+    const house = houses.find((h) => h.id === houseId);
+    if (!house) return;
+    const nextHouses = houses.filter((h) => h.id !== houseId);
+    const nextPayments = payments.filter((p) => p.houseId !== houseId);
+    setHouses(nextHouses);
+    setPayments(nextPayments);
 
-    // 2. Sync to backend asynchronously in background
-    supabaseService.deleteHouse(houseId).catch((err) => console.error('Failed to delete house:', err));
+    if (!cloud) {
+      saveDemoState(nextHouses, nextPayments);
+      toast.show('Property deleted');
+      return;
+    }
+    try {
+      await supabaseService.deleteHouse(house);
+      toast.show('Property deleted');
+    } catch (err) {
+      handleWriteError(err, 'Could not delete the property.');
+    }
   };
 
-  // Handlers for Payment operations (Optimistic Instant 0ms UI Updates)
-  const handleSavePayment = (paymentData: Omit<Payment, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  // ---- Payment operations ----
+
+  const handleSavePayment = async (paymentData: Omit<Payment, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
     const now = new Date().toISOString();
-    const newPayment: Payment = {
+    const existing = paymentData.id ? payments.find((p) => p.id === paymentData.id) : undefined;
+    const payment: Payment = {
       ...paymentData,
-      id: paymentData.id || ('pay_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8)),
-      createdAt: now,
+      id: existing?.id || crypto.randomUUID(),
+      createdAt: existing?.createdAt || now,
       updatedAt: now,
     } as Payment;
+    const next = existing ? payments.map((p) => (p.id === payment.id ? payment : p)) : [payment, ...payments];
+    setPayments(next);
 
-    // 1. Update UI state instantly
-    setPayments((prev) => {
-      const exists = prev.some((p) => p.id === newPayment.id);
-      let updated: Payment[];
-      if (exists) {
-        updated = prev.map((p) => (p.id === newPayment.id ? newPayment : p));
-      } else {
-        updated = [newPayment, ...prev];
-      }
-      storageService.savePayments(updated, user?.email);
-      return updated;
-    });
-    toast.show('Payment recorded');
-
-    // 2. Sync to backend asynchronously in background
-    supabaseService.savePayment(paymentData).catch((err) => console.error('Failed to sync payment:', err));
+    if (!cloud) {
+      saveDemoState(null, next);
+      toast.show(existing ? 'Payment updated' : 'Payment recorded');
+      return;
+    }
+    try {
+      await supabaseService.savePayment(payment);
+      toast.show(existing ? 'Payment updated' : 'Payment recorded');
+    } catch (err) {
+      handleWriteError(err, 'Could not save the payment.');
+    }
   };
 
-  const handleDeletePayment = (paymentId: string) => {
-    // 1. Update UI state instantly
-    setPayments((prev) => {
-      const updated = prev.filter((p) => p.id !== paymentId);
-      storageService.savePayments(updated, user?.email);
-      return updated;
-    });
-    storageService.deletePayment(paymentId, user?.email);
-    toast.show('Payment deleted');
+  const handleDeletePayment = async (paymentId: string) => {
+    const next = payments.filter((p) => p.id !== paymentId);
+    setPayments(next);
 
-    // 2. Sync to backend asynchronously in background
-    supabaseService.deletePayment(paymentId).catch((err) => console.error('Failed to delete payment:', err));
+    if (!cloud) {
+      saveDemoState(null, next);
+      toast.show('Payment deleted');
+      return;
+    }
+    try {
+      await supabaseService.deletePayment(paymentId);
+      toast.show('Payment deleted');
+    } catch (err) {
+      handleWriteError(err, 'Could not delete the payment.');
+    }
+  };
+
+  // ---- Account ----
+
+  const handleSignOut = async () => {
+    if (cloud) {
+      const { error } = await supabase.auth.signOut();
+      // Offline: still end the session on this device.
+      if (error) await supabase.auth.signOut({ scope: 'local' });
+      if (userId) storageService.clearCache(userId);
+    } else {
+      authService.clearDemoUser();
+    }
+    try {
+      sessionStorage.removeItem('rentledger_active_tab');
+    } catch {}
+    setUser(null);
+    setHouses([]);
+    setPayments([]);
+    setActiveTabState('dashboard');
+  };
+
+  const handleSaveProfile = async (profile: OwnerProfile) => {
+    if (!user) return;
+    const updated = await authService.saveProfile(user, profile);
+    setUser(updated);
+  };
+
+  const handleImportData = async (json: string) => {
+    const parsed = storageService.parseImport(json);
+    if (parsed.houses.length === 0) throw new Error('No properties found in this backup.');
+
+    if (cloud) {
+      const result = await supabaseService.importData(parsed.houses, parsed.payments);
+      await loadData();
+      toast.show(`Imported ${result.houses} properties and ${result.payments} payments`);
+    } else {
+      const idMap = new Map(parsed.houses.map((h) => [h.id, crypto.randomUUID()]));
+      const newHouses = parsed.houses.map((h) => ({ ...h, id: idMap.get(h.id)!, isOwner: true }));
+      const newPayments = parsed.payments.map((p) => ({ ...p, id: crypto.randomUUID(), houseId: idMap.get(p.houseId)! }));
+      const nextHouses = [...newHouses, ...houses];
+      const nextPayments = [...newPayments, ...payments];
+      setHouses(nextHouses);
+      setPayments(nextPayments);
+      saveDemoState(nextHouses, nextPayments);
+      toast.show(`Imported ${newHouses.length} properties and ${newPayments.length} payments`);
+    }
+    if (parsed.currency) setCurrency(parsed.currency);
   };
 
   const handleOpenRecordPayment = (houseId?: string) => {
@@ -424,23 +373,28 @@ export function App() {
   };
 
   const handleExportCSV = () => {
-    const csvStr = storageService.exportCSV();
-    const blob = new Blob([csvStr], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(new Blob([storageService.exportCSV(houses, payments)], { type: 'text/csv' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `RentLedger_Ledger_${new Date().toISOString().substring(0, 10)}.csv`;
+    a.download = `Rento_Ledger_${new Date().toISOString().substring(0, 10)}.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast.show('CSV exported');
   };
 
+  const showLanding = !user || activeTab === 'landing';
+  const showDataPlaceholder = Boolean(user) && houses.length === 0 && (dataStatus === 'loading' || dataStatus === 'error');
+  const needsOnboarding = Boolean(user) && !isRecoveryOpen && !authService.isProfileComplete(user);
+
+  if (!authReady) {
+    return <div className="min-h-screen bg-slate-50 dark:bg-black" aria-busy="true" />;
+  }
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#0a0a0a] text-slate-900 dark:text-zinc-100 transition-colors duration-200">
+    <div className={`min-h-screen ${isDarkMode ? 'dark' : ''} bg-slate-50 dark:bg-black text-slate-900 dark:text-zinc-100 transition-colors duration-200`}>
       
-      {/* Global Navbar */}
       <Navbar
-        activeTab={activeTab}
+        activeTab={showLanding ? 'landing' : activeTab}
         setActiveTab={setActiveTab}
         isDarkMode={isDarkMode}
         setIsDarkMode={setIsDarkMode}
@@ -452,83 +406,110 @@ export function App() {
         onSignOut={handleSignOut}
       />
 
-      {/* Landing Page Entry View (Unauthenticated or explicit landing selection) */}
-      {(activeTab === 'landing' || !user) ? (
-        <LandingView
-          onOpenAuth={() => setIsAuthOpen(true)}
-          currency={currency}
-        />
-      ) : (
-        /* Main Application Container for Authenticated Users */
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-8">
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              houses={houses}
-              payments={payments}
-              summary={summaryMetrics}
-              currency={currency}
-              onOpenRecordPayment={handleOpenRecordPayment}
-              onOpenAddHouse={() => setActiveTab('add-property')}
-              onNavigateTab={setActiveTab}
-            />
-          )}
-
-          {activeTab === 'houses' && (
-            <HouseManagement
-              houses={houses}
-              currency={currency}
-              currentUser={user ? { id: user.id, email: user.email } : null}
-              onAddHouse={handleAddHouse}
-              onEditHouse={handleEditHouse}
-              onDeleteHouse={handleDeleteHouse}
-              onRecordPayment={(hId) => handleOpenRecordPayment(hId)}
-              onRefreshData={loadData}
-            />
-          )}
-
-          {activeTab === 'add-property' && (
-            <PropertyFormView
-              initialHouse={null}
-              currency={currency}
-              onSaveHouse={(data) => {
-                handleAddHouse(data);
-                setActiveTab('houses');
-              }}
-              onCancel={() => setActiveTab('houses')}
-            />
-          )}
-
-          {activeTab === 'history' && (
-            <PaymentHistory
-              payments={payments}
-              houses={houses}
-              currency={currency}
-              onEditPayment={handleEditPaymentFromHistory}
-              onDeletePayment={handleDeletePayment}
-              onExportCSV={handleExportCSV}
-            />
-          )}
-
-          {activeTab === 'analytics' && (
-            <AnalyticsView
-              houses={houses}
-              payments={payments}
-              currency={currency}
-            />
-          )}
-
-          {activeTab === 'settings' && (
-            <SettingsView
-              userEmail={user?.email}
+      <ErrorBoundary>
+        <Suspense fallback={<ViewFallback />}>
+          {showLanding ? (
+            <LandingView
               onOpenAuth={() => setIsAuthOpen(true)}
-              onSignOut={handleSignOut}
-              onRefreshData={loadData}
+              currency={currency}
+              isDarkMode={isDarkMode}
             />
-          )}
-        </main>
-      )}
+          ) : (
+            <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-8">
+              {showDataPlaceholder && activeTab !== 'settings' && activeTab !== 'add-property' ? (
+                <div className="py-24 text-center space-y-3">
+                  {dataStatus === 'loading' ? (
+                    <p className="text-xs font-semibold text-slate-400 dark:text-zinc-500">Loading your properties...</p>
+                  ) : (
+                    <>
+                      <p className="text-sm font-semibold text-slate-600 dark:text-zinc-300">We couldn't load your data.</p>
+                      <button
+                        type="button"
+                        onClick={() => loadData()}
+                        className="btn-primary text-xs py-2 px-4 font-bold cursor-pointer"
+                      >
+                        Try again
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {activeTab === 'dashboard' && (
+                    <DashboardView
+                      houses={houses}
+                      payments={payments}
+                      summary={summaryMetrics}
+                      currency={currency}
+                      onOpenRecordPayment={handleOpenRecordPayment}
+                      onOpenAddHouse={() => setActiveTab('add-property')}
+                      onNavigateTab={setActiveTab}
+                    />
+                  )}
 
-      {/* Record Payment Modal */}
+                  {activeTab === 'houses' && (
+                    <HouseManagement
+                      houses={houses}
+                      currency={currency}
+                      currentUser={user ? { id: user.id, email: userEmail } : null}
+                      onAddHouse={handleAddHouse}
+                      onEditHouse={handleEditHouse}
+                      onDeleteHouse={handleDeleteHouse}
+                      onRecordPayment={(hId) => handleOpenRecordPayment(hId)}
+                      onRefreshData={loadData}
+                    />
+                  )}
+
+                  {activeTab === 'add-property' && (
+                    <PropertyFormView
+                      initialHouse={null}
+                      currency={currency}
+                      onSaveHouse={(data) => {
+                        handleAddHouse(data);
+                        setActiveTab('houses');
+                      }}
+                      onCancel={() => setActiveTab('houses')}
+                    />
+                  )}
+
+                  {activeTab === 'history' && (
+                    <PaymentHistory
+                      payments={payments}
+                      houses={houses}
+                      currency={currency}
+                      onEditPayment={handleEditPaymentFromHistory}
+                      onDeletePayment={handleDeletePayment}
+                      onExportCSV={handleExportCSV}
+                    />
+                  )}
+
+                  {activeTab === 'analytics' && (
+                    <AnalyticsView
+                      houses={houses}
+                      payments={payments}
+                      currency={currency}
+                    />
+                  )}
+
+                  {activeTab === 'settings' && (
+                    <SettingsView
+                      user={user}
+                      houses={houses}
+                      payments={payments}
+                      currency={currency}
+                      onOpenAuth={() => setIsAuthOpen(true)}
+                      onSignOut={handleSignOut}
+                      onSaveProfile={handleSaveProfile}
+                      onImportData={handleImportData}
+                    />
+                  )}
+                </>
+              )}
+            </main>
+          )}
+        </Suspense>
+      </ErrorBoundary>
+
       <RecordPaymentModal
         isOpen={isRecordPaymentOpen}
         onClose={() => setIsRecordPaymentOpen(false)}
@@ -540,49 +521,28 @@ export function App() {
         onSavePayment={handleSavePayment}
       />
 
-      {/* Supabase Auth Modal */}
       <AuthModal
-        isOpen={isAuthOpen}
+        isOpen={isAuthOpen && !user}
         onClose={() => setIsAuthOpen(false)}
-        onSuccess={() => {
-          try {
-            const saved = localStorage.getItem('rentledger_demo_user');
-            if (saved) {
-              setUser(JSON.parse(saved));
-            }
-          } catch {}
-          if (isSupabaseConfigured()) {
-            supabase.auth.getUser().then(({ data }) => {
-              if (data?.user) setUser(data.user);
-            });
-          }
-          loadData();
+        onDemoSignIn={(demoUser) => {
+          setUser(demoUser);
           setActiveTab('dashboard');
         }}
       />
 
-      {/* Mandatory Profile Onboarding Modal for New Google/Social Users */}
-      {showOnboarding && user && (
-        <OnboardingModal
-          user={user}
-          onComplete={handleOnboardingComplete}
+      {isRecoveryOpen && (
+        <ResetPasswordModal
+          onDone={() => {
+            setIsRecoveryOpen(false);
+            toast.show('Password updated');
+          }}
         />
       )}
 
-      {/* Accept Property Invite Modal */}
-      <AcceptInviteModal
-        isOpen={Boolean(inviteToken)}
-        token={inviteToken}
-        currentUser={user ? { id: user.id, email: user.email } : null}
-        onOpenAuth={() => setIsAuthOpen(true)}
-        onAcceptSuccess={(msg) => {
-          loadData();
-          setActiveTab('dashboard');
-        }}
-        onClose={() => setInviteToken(null)}
-      />
+      {needsOnboarding && user && (
+        <OnboardingModal user={user} onComplete={handleSaveProfile} />
+      )}
 
-      {/* Imperative Toaster Component */}
       <Toaster />
 
     </div>

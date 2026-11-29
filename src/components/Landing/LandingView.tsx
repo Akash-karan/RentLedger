@@ -1,6 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { 
-  ArrowRight, 
   Building2, 
   DoorOpen, 
   FileText, 
@@ -13,358 +12,972 @@ import {
   Lock,
   ChevronRight,
   TrendingUp,
-  Download
+  Download,
+  Share2,
+  Calendar,
+  Wallet,
+  Phone,
+  MessageSquare,
+  AlertCircle,
+  FileCheck,
+  Check,
+  ArrowRight,
+  Sliders,
+  Clock,
+  Calculator,
+  Table,
+  BookOpen,
+  CreditCard,
+  Search,
+  BarChart3,
+  Filter
 } from 'lucide-react';
 import { CurrencySymbol } from '../../types';
+import { FloatingHeroObject3D } from './FloatingHeroObject3D';
 
 interface LandingViewProps {
   onOpenAuth: () => void;
   currency?: CurrencySymbol;
+  isDarkMode?: boolean;
 }
 
-export const LandingView: React.FC<LandingViewProps> = ({ onOpenAuth, currency = '₹' }) => {
+export const LandingView: React.FC<LandingViewProps> = ({ 
+  onOpenAuth, 
+  currency = '₹',
+  isDarkMode = true,
+}) => {
+  // =========================================================================
+  // Interactive State for "How it Works" (4 Cards)
+  // =========================================================================
+  // Card 1: Property & Room Setup
+  const [selectedPropertyId, setSelectedPropertyId] = useState<number>(0);
+  const [selectedRoomIndex, setSelectedRoomIndex] = useState<number>(0);
+
+  // Card 2: Record Collections
+  const [paymentMode, setPaymentMode] = useState<'UPI' | 'Cash' | 'Bank'>('UPI');
+  const [rentAmount, setRentAmount] = useState<number>(14000);
+  const [includeElectricity, setIncludeElectricity] = useState<boolean>(true);
+
+  // Card 3: WhatsApp Dispatch
+  const [receiptSent, setReceiptSent] = useState<boolean>(false);
+  const [isSendingReceipt, setIsSendingReceipt] = useState<boolean>(false);
+
+  // Card 4: Live Ledger View
+  const [ledgerFilter, setLedgerFilter] = useState<'all' | 'paid' | 'pending'>('all');
+
+  // =========================================================================
+  // Interactive State for "What we provide?" (3 Cards)
+  // =========================================================================
+  // Card 1: Search & Filter
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchFilter, setSearchFilter] = useState<'all' | 'paid' | 'pending'>('all');
+
+  // Card 2: Visual Collection Graph
+  const [activeChartMonth, setActiveChartMonth] = useState<string>('Apr');
+
+  // Card 3: Feature Tabs
+  const [featureTab, setFeatureTab] = useState<'receipt' | 'units'>('receipt');
+  const [demoReceiptSent, setDemoReceiptSent] = useState<boolean>(false);
+
+  // Properties Mock Data for Card 1 (How it works)
+  const propertiesData = [
+    { 
+      id: 0, 
+      name: 'Anna Nagar Villa', 
+      units: '4 Rooms', 
+      occupancy: '100%', 
+      totalRent: `${currency}48,000/mo`,
+      rooms: [
+        { name: 'Room 101', tenant: 'Arun Kumar', rent: `${currency}14,000`, status: 'Occupied' },
+        { name: 'Room 102', tenant: 'Priya Sharma', rent: `${currency}16,500`, status: 'Occupied' },
+        { name: 'Room 103', tenant: 'Karthik Raja', rent: `${currency}17,500`, status: 'Occupied' }
+      ]
+    },
+    { 
+      id: 1, 
+      name: 'Madhuravayol Residency', 
+      units: '6 Rooms', 
+      occupancy: '83%', 
+      totalRent: `${currency}62,500/mo`,
+      rooms: [
+        { name: 'Flat 2A', tenant: 'Vikram Seth', rent: `${currency}22,000`, status: 'Occupied' },
+        { name: 'Flat 2B', tenant: 'Anita Desai', rent: `${currency}20,500`, status: 'Occupied' },
+        { name: 'Flat 3A', tenant: 'Vacant', rent: `${currency}20,000`, status: 'Available' }
+      ]
+    },
+    { 
+      id: 2, 
+      name: 'T-Nagar Studio Suite', 
+      units: '2 Rooms', 
+      occupancy: '100%', 
+      totalRent: `${currency}32,000/mo`,
+      rooms: [
+        { name: 'Studio 1', tenant: 'Meera Nair', rent: `${currency}16,000`, status: 'Occupied' },
+        { name: 'Studio 2', tenant: 'Rohan Joshi', rent: `${currency}16,000`, status: 'Occupied' }
+      ]
+    },
+  ];
+
+  const currentProperty = propertiesData[selectedPropertyId];
+  const currentRoom = currentProperty.rooms[selectedRoomIndex] || currentProperty.rooms[0];
+
+  // Handler for dispatching receipt in Card 3
+  const handleDispatchReceipt = () => {
+    setIsSendingReceipt(true);
+    setTimeout(() => {
+      setIsSendingReceipt(false);
+      setReceiptSent(true);
+      setTimeout(() => {
+        setReceiptSent(false);
+      }, 4000);
+    }, 700);
+  };
+
+  // Search dataset for "What we provide" Card 1
+  const searchDataset = [
+    { id: 1, name: 'Arun Kumar', room: 'Room 101', property: 'Anna Nagar Villa', amount: `${currency}14,000`, status: 'paid', date: '02 Oct' },
+    { id: 2, name: 'Priya Sharma', room: 'Room 102', property: 'Anna Nagar Villa', amount: `${currency}16,500`, status: 'pending', date: 'Due 05 Oct' },
+    { id: 3, name: 'Vikram Seth', room: 'Flat 2A', property: 'Madhuravayol', amount: `${currency}22,000`, status: 'paid', date: '01 Oct' },
+    { id: 4, name: 'Anita Desai', room: 'Flat 2B', property: 'Madhuravayol', amount: `${currency}20,500`, status: 'paid', date: '03 Oct' },
+    { id: 5, name: 'Rohan Joshi', room: 'Studio 2', property: 'T-Nagar Suite', amount: `${currency}16,000`, status: 'pending', date: 'Due 07 Oct' },
+    { id: 6, name: 'Meera Nair', room: 'Studio 1', property: 'T-Nagar Suite', amount: `${currency}16,000`, status: 'paid', date: '04 Oct' },
+  ];
+
+  const filteredTenants = searchDataset.filter(item => {
+    const query = searchQuery.toLowerCase().trim();
+    const matchesQuery = !query || 
+      item.name.toLowerCase().includes(query) ||
+      item.room.toLowerCase().includes(query) ||
+      item.property.toLowerCase().includes(query);
+    const matchesFilter = searchFilter === 'all' || item.status === searchFilter;
+    return matchesQuery && matchesFilter;
+  });
+
+  // Chart dataset for "What we provide" Card 2
+  const monthlyChartData = [
+    { month: 'Nov', collected: `${currency}1,12,000`, overdue: `${currency}18,000`, rate: '86%', barHeight: '56%' },
+    { month: 'Dec', collected: `${currency}1,24,000`, overdue: `${currency}14,000`, rate: '90%', barHeight: '64%' },
+    { month: 'Jan', collected: `${currency}1,36,000`, overdue: `${currency}11,000`, rate: '92%', barHeight: '72%' },
+    { month: 'Feb', collected: `${currency}1,42,000`, overdue: `${currency}9,500`, rate: '94%', barHeight: '80%' },
+    { month: 'Mar', collected: `${currency}1,54,000`, overdue: `${currency}8,000`, rate: '95%', barHeight: '88%' },
+    { month: 'Apr', collected: `${currency}1,64,500`, overdue: `${currency}6,500`, rate: '96%', barHeight: '96%' },
+  ];
+  const activeMonthData = monthlyChartData.find(d => d.month === activeChartMonth) || monthlyChartData[5];
+
+  // Ledger items for "How it works" Card 4
+  const ledgerItems = [
+    { name: 'Arun Kumar', room: 'Room 101', amount: `${currency}14,000`, status: 'paid' },
+    { name: 'Priya Sharma', room: 'Room 102', amount: `${currency}16,500`, status: 'paid' },
+    { name: 'Karthik Raja', room: 'Room 103', amount: `${currency}17,500`, status: 'pending' },
+    { name: 'Vikram Seth', room: 'Flat 2A', amount: `${currency}22,000`, status: 'paid' },
+  ];
+  const filteredLedgerItems = ledgerItems.filter(item => {
+    if (ledgerFilter === 'all') return true;
+    return item.status === ledgerFilter;
+  });
+
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-zinc-100 font-sans selection:bg-white selection:text-black overflow-x-hidden">
+    <div className="min-h-screen bg-slate-50 dark:bg-black text-slate-900 dark:text-zinc-100 font-sans selection:bg-slate-900 selection:text-white dark:selection:bg-white dark:selection:text-black overflow-x-hidden transition-colors duration-200">
       
-      {/* Background Subtle Mesh & Grid */}
+      {/* Background Subtle Dot Ambience */}
       <div className="fixed inset-0 pointer-events-none z-0">
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#1f29370f_1px,transparent_1px),linear-gradient(to_bottom,#1f29370f_1px,transparent_1px)] bg-[size:4rem_4rem]" />
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-gradient-to-b from-indigo-500/10 via-purple-500/5 to-transparent blur-3xl rounded-full opacity-60" />
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[340px] bg-slate-200/40 dark:bg-zinc-800/20 blur-3xl rounded-full opacity-60" />
+        <div className="absolute inset-0 bg-[radial-gradient(rgba(15,23,42,0.04)_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:24px_24px] opacity-60" />
       </div>
 
-      {/* Hero Section */}
-      <section className="relative z-10 pt-20 pb-20 md:pt-28 md:pb-28 max-w-6xl mx-auto px-4 sm:px-6 text-center">
+      {/* ========================================================================= */}
+      {/* 1. HERO SECTION                                                           */}
+      {/* ========================================================================= */}
+      <div className="relative w-full overflow-hidden">
+        {/* Interactive Floating 3D Mobile App Platform (Left Side) */}
+        <FloatingHeroObject3D 
+          isDarkMode={isDarkMode}
+          position="left"
+          imageSrc="/assets/hero section image.png"
+          altText="3D Smart Rent Mobile App Platform"
+          floatPhase={2.1}
+          className="hidden md:block"
+        />
+
+        {/* Interactive Floating 3D Property Diorama (Right Side) */}
+        <FloatingHeroObject3D 
+          isDarkMode={isDarkMode}
+          position="right"
+          imageSrc="/hero-3d-property-cutout.png?v=v3-perfect"
+          altText="3D Smart Rent Property Element"
+          floatPhase={0}
+        />
+
+        <section className="relative z-10 pt-10 sm:pt-14 pb-8 sm:pb-12 max-w-6xl mx-auto px-4 sm:px-6 text-center flex flex-col items-center min-h-[560px]">
         
-        {/* Badge */}
-        <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-zinc-900/80 border border-zinc-800 text-zinc-300 text-xs font-medium mb-8 backdrop-blur-md shadow-inner animate-fadeIn">
-          <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-          <span>The Modern Property Ledger for Landlords</span>
+        {/* Top Product Badge */}
+        <div className="pill-badge mb-5">
+          <span>✦</span>
+          <span>RENTO CORE v2.4 • SMART PROPERTY PLATFORM</span>
         </div>
 
-        {/* Hero Title */}
-        <h1 className="text-4xl sm:text-6xl md:text-7xl font-extrabold tracking-tight font-outfit text-white max-w-4xl mx-auto leading-[1.1] mb-6">
-          Property management, <br className="hidden sm:inline" />
-          <span className="bg-gradient-to-r from-white via-zinc-200 to-zinc-500 bg-clip-text text-transparent">
-            simplified for modern landlords.
-          </span>
+        {/* Shortened, Punchy Hero Headline (No dot next to Rento) */}
+        <h1 className="text-4xl sm:text-6xl md:text-7xl font-black tracking-tight font-outfit text-slate-900 dark:text-white max-w-4xl mx-auto leading-[1.08] mb-4">
+          Smart Rent Collection <br />
+          <span className="text-slate-600 dark:text-zinc-400">Powered By Rento</span>
         </h1>
 
-        {/* Subtitle */}
-        <p className="text-base sm:text-lg md:text-xl text-zinc-400 max-w-2xl mx-auto font-normal leading-relaxed mb-10">
-          Track houses, rooms, rent payments, documents, and co-owner access in one unified ledger.
+        {/* Subtitle with expanded width */}
+        <p className="text-sm sm:text-base md:text-lg text-slate-600 dark:text-zinc-400 max-w-2xl sm:max-w-3xl mx-auto font-normal leading-relaxed mb-8 font-sans">
+          Track room occupancy, log collections, and issue instant WhatsApp receipts across your properties.
         </p>
 
-        {/* Primary CTA Buttons */}
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
+        {/* CTA Buttons (Primary 'Get Started' + Secondary 'Learn More') */}
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 mb-10">
           <button
             onClick={onOpenAuth}
-            className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-white text-zinc-950 font-bold text-sm hover:bg-zinc-200 transition-all shadow-lg hover:shadow-white/10 flex items-center justify-center space-x-2 group cursor-pointer"
+            className="primary-action-btn text-sm px-8 py-3.5 group shadow-lg cursor-pointer w-full sm:w-auto"
           >
             <span>Get Started</span>
             <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
           </button>
 
           <button
-            onClick={onOpenAuth}
-            className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-zinc-900/90 text-zinc-300 font-semibold text-sm border border-zinc-800 hover:border-zinc-700 hover:text-white transition-all flex items-center justify-center cursor-pointer"
+            onClick={() => {
+              const el = document.getElementById('how-it-works');
+              if (el) {
+                el.scrollIntoView({ behavior: 'smooth' });
+              }
+            }}
+            className="secondary-action-btn text-sm px-7 py-3.5 group cursor-pointer w-full sm:w-auto"
           >
-            Sign In to Account
+            <span>Learn More</span>
           </button>
         </div>
 
-        {/* Contextual Product Mockup Preview */}
-        <div className="relative max-w-4xl mx-auto rounded-3xl border border-zinc-800/80 bg-zinc-950/70 p-3 sm:p-5 shadow-2xl shadow-indigo-500/5 backdrop-blur-xl group overflow-hidden">
-          
-          {/* Window Bar Header */}
-          <div className="flex items-center justify-between px-3 py-2 border-b border-zinc-800/60 mb-4 text-xs text-zinc-500">
-            <div className="flex items-center space-x-2">
-              <div className="w-3 h-3 rounded-full bg-zinc-800" />
-              <div className="w-3 h-3 rounded-full bg-zinc-800" />
-              <div className="w-3 h-3 rounded-full bg-zinc-800" />
-              <span className="ml-2 font-mono text-[11px] text-zinc-400">app.rentledger.internal</span>
-            </div>
-            <div className="flex items-center space-x-2">
-              <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 text-[10px] font-semibold border border-emerald-500/20">Live Sync</span>
-            </div>
-          </div>
-
-          {/* Simulated App Dashboard Layout */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-left">
-            
-            {/* Metric Card 1 */}
-            <div className="p-4 rounded-2xl bg-zinc-900/60 border border-zinc-800/80">
-              <div className="text-xs font-medium text-zinc-400 mb-1">Monthly Expected Rent</div>
-              <div className="text-2xl font-extrabold text-white font-outfit">{currency} 1,25,000</div>
-              <div className="text-[11px] text-emerald-400 font-medium mt-2 flex items-center space-x-1">
-                <TrendingUp className="w-3 h-3" />
-                <span>+100% Collected this month</span>
-              </div>
-            </div>
-
-            {/* Metric Card 2 */}
-            <div className="p-4 rounded-2xl bg-zinc-900/60 border border-zinc-800/80">
-              <div className="text-xs font-medium text-zinc-400 mb-1">Active Properties</div>
-              <div className="text-2xl font-extrabold text-white font-outfit">4 Houses / 12 Rooms</div>
-              <div className="text-[11px] text-zinc-500 font-medium mt-2">Madhuravayol, Anna Nagar & T-Nagar</div>
-            </div>
-
-            {/* Metric Card 3 */}
-            <div className="p-4 rounded-2xl bg-zinc-900/60 border border-zinc-800/80">
-              <div className="text-xs font-medium text-zinc-400 mb-1">Collaborators</div>
-              <div className="text-2xl font-extrabold text-white font-outfit">2 Active Co-Owners</div>
-              <div className="text-[11px] text-indigo-400 font-medium mt-2 flex items-center space-x-1">
-                <ShieldCheck className="w-3 h-3" />
-                <span>Scoped Role Permissions Active</span>
-              </div>
-            </div>
-
-          </div>
-
-          {/* Simulated Recent Property Card */}
-          <div className="mt-4 p-4 rounded-2xl bg-zinc-900/40 border border-zinc-800/60 text-left flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-center space-x-3">
-              <div className="w-10 h-10 rounded-xl bg-zinc-800 text-white flex items-center justify-center font-bold">
-                <Building2 className="w-5 h-5 text-indigo-400" />
-              </div>
-              <div>
-                <div className="text-sm font-bold text-white">Madhuravayol Villa</div>
-                <div className="text-xs text-zinc-400">3 Rooms • 3 Active Tenants • Rent Due 1st</div>
-              </div>
-            </div>
-            <div className="flex items-center space-x-2 text-xs">
-              <span className="px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300 font-medium">Editor Role Shared</span>
-              <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-400 font-semibold border border-emerald-500/20">All Paid</span>
-            </div>
-          </div>
-
-        </div>
-
-      </section>
-
-      {/* Feature Highlights Section */}
-      <section className="relative z-10 py-20 border-t border-zinc-900 max-w-6xl mx-auto px-4 sm:px-6 space-y-24">
-        
-        {/* Feature 1: Multi-Property & Room Architecture */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
-          <div className="space-y-4">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center font-bold">
-              <Building2 className="w-5 h-5" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white font-outfit">
-              Organize houses and individual rooms seamlessly.
-            </h2>
-            <p className="text-sm sm:text-base text-zinc-400 leading-relaxed font-normal">
-              Manage multi-story residential buildings, individual rooms, and tenant details without confusing spreadsheets. Assign monthly rent amounts, due dates, and deposit records per room effortlessly.
-            </p>
-            <ul className="space-y-2 pt-2 text-xs sm:text-sm text-zinc-300">
-              <li className="flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Multi-room house hierarchy with individual room statuses.</span>
-              </li>
-              <li className="flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Instant tenant profile management and contact details.</span>
-              </li>
-            </ul>
-          </div>
-
-          <div className="p-6 rounded-3xl bg-zinc-950 border border-zinc-800/80 shadow-2xl space-y-3">
-            <div className="flex items-center justify-between text-xs text-zinc-400 pb-2 border-b border-zinc-800">
-              <span className="font-bold text-white">House Details Preview</span>
-              <span className="text-emerald-400">3/3 Occupied</span>
-            </div>
-            <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800 flex justify-between items-center text-xs">
-              <div className="flex items-center space-x-2">
-                <DoorOpen className="w-4 h-4 text-indigo-400" />
-                <span className="font-semibold text-white">Room 101 — Deluxe Suite</span>
-              </div>
-              <span className="text-zinc-400 font-mono">{currency} 15,000/mo</span>
-            </div>
-            <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800 flex justify-between items-center text-xs">
-              <div className="flex items-center space-x-2">
-                <DoorOpen className="w-4 h-4 text-indigo-400" />
-                <span className="font-semibold text-white">Room 102 — Studio Apartment</span>
-              </div>
-              <span className="text-zinc-400 font-mono">{currency} 18,500/mo</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Feature 2: In-App Document Storage & Viewing */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-12 items-center md:flex-row-reverse">
-          <div className="space-y-4 md:order-2">
-            <div className="w-10 h-10 rounded-2xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center font-bold">
-              <FileText className="w-5 h-5" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white font-outfit">
-              Secure in-app document storage with instant viewing.
-            </h2>
-            <p className="text-sm sm:text-base text-zinc-400 leading-relaxed font-normal">
-              Store lease agreements, Aadhaar/ID proof cards, and tenant verification documents securely. Inspect files directly in-app with built-in zoom controls without downloading external files.
-            </p>
-            <ul className="space-y-2 pt-2 text-xs sm:text-sm text-zinc-300">
-              <li className="flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Supports PDFs, PNGs, and JPEGs with zero quality loss.</span>
-              </li>
-              <li className="flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>In-canvas zoom, rotation, and exact filename previews.</span>
-              </li>
-            </ul>
-          </div>
-
-          <div className="p-6 rounded-3xl bg-zinc-950 border border-zinc-800/80 shadow-2xl space-y-4 md:order-1">
-            <div className="flex items-center justify-between text-xs pb-3 border-b border-zinc-800">
-              <div className="flex items-center space-x-2 text-zinc-300 font-bold">
-                <FileText className="w-4 h-4 text-purple-400" />
-                <span>Tenant_Aadhaar_Card.pdf</span>
-              </div>
-              <span className="text-xs text-zinc-500 font-mono">1.2 MB</span>
-            </div>
-            <div className="h-36 rounded-2xl bg-zinc-900/80 border border-zinc-800 flex items-center justify-center text-center p-4">
-              <div className="space-y-2">
-                <div className="w-8 h-8 mx-auto rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center">
-                  <Eye className="w-4 h-4" />
-                </div>
-                <div className="text-xs text-zinc-300 font-medium">In-App High-Resolution Document Canvas</div>
-                <div className="text-[10px] text-zinc-500">Zoom In • Zoom Out • Instant Download</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Feature 3: Automated Rent Ledger & PDF Receipts */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
-          <div className="space-y-4">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold">
-              <Receipt className="w-5 h-5" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white font-outfit">
-              Record rent payments and generate instant PDF receipts.
-            </h2>
-            <p className="text-sm sm:text-base text-zinc-400 leading-relaxed font-normal">
-              Record single-month or bulk multi-month rent collection in seconds. Track UPI, Bank Transfer, and Cash payments while generating professional PDF rent receipts for tenants automatically.
-            </p>
-            <ul className="space-y-2 pt-2 text-xs sm:text-sm text-zinc-300">
-              <li className="flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Multi-month payment recording with automated split ledgers.</span>
-              </li>
-              <li className="flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>One-click PDF rent receipt export for WhatsApp & Email sharing.</span>
-              </li>
-            </ul>
-          </div>
-
-          <div className="p-6 rounded-3xl bg-zinc-950 border border-zinc-800/80 shadow-2xl space-y-3">
-            <div className="flex items-center justify-between text-xs text-zinc-400 pb-2 border-b border-zinc-800">
-              <span className="font-bold text-white">Payment Ledger Entry</span>
-              <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 font-semibold text-[10px]">COMPLETED</span>
-            </div>
-            <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800 flex justify-between items-center text-xs">
-              <div>
-                <div className="font-bold text-white">August 2026 Rent Payment</div>
-                <div className="text-[10px] text-zinc-500">Paid via UPI • Ref: #RENT-8921</div>
-              </div>
-              <div className="text-right font-mono font-bold text-emerald-400">
-                {currency} 15,000
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Feature 4: Property Collaboration & Scoped Sharing */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-12 items-center md:flex-row-reverse">
-          <div className="space-y-4 md:order-2">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center font-bold">
-              <Users className="w-5 h-5" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white font-outfit">
-              Share property access with scoped role permissions.
-            </h2>
-            <p className="text-sm sm:text-base text-zinc-400 leading-relaxed font-normal">
-              Collaborate with family members, partners, or property managers by sharing specific properties via email. Assign **Viewer** (read-only) or **Editor** (read + write) roles with strict access boundaries.
-            </p>
-            <ul className="space-y-2 pt-2 text-xs sm:text-sm text-zinc-300">
-              <li className="flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Single-input Collaborate modal with instant email delivery.</span>
-              </li>
-              <li className="flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Automatic property linking upon recipient login or signup.</span>
-              </li>
-            </ul>
-          </div>
-
-          <div className="p-6 rounded-3xl bg-zinc-950 border border-zinc-800/80 shadow-2xl space-y-3 md:order-1">
-            <div className="flex items-center space-x-2 text-xs font-bold text-white pb-2 border-b border-zinc-800">
-              <Lock className="w-4 h-4 text-amber-400" />
-              <span>Collaborate & Access Control</span>
-            </div>
-            <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800 flex justify-between items-center text-xs">
-              <span className="text-zinc-300">co-owner@example.com</span>
-              <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 font-semibold text-[10px]">Editor Role</span>
-            </div>
-            <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800 flex justify-between items-center text-xs">
-              <span className="text-zinc-300">accountant@example.com</span>
-              <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 font-semibold text-[10px]">Viewer (Read-Only)</span>
-            </div>
-          </div>
-        </div>
-
-      </section>
-
-      {/* Trust & Credibility Section */}
-      <section className="relative z-10 py-16 bg-zinc-950/60 border-t border-zinc-900 text-center">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6">
-          <p className="text-sm font-semibold tracking-wider text-zinc-400 uppercase mb-3">
-            Built For Landlords & Property Managers
+        {/* Tools You No Longer Need To Switch Between (Only Excel, WhatsApp, Calculator, Paper Receipts) */}
+        <div className="w-full max-w-4xl pt-6 pb-2 text-center select-none">
+          <p className="text-[10px] sm:text-[11px] font-mono tracking-[0.2em] text-slate-400 dark:text-zinc-500 uppercase mb-5">
+            TOOLS YOU NO LONGER NEED TO SWITCH BETWEEN
           </p>
-          <h3 className="text-xl sm:text-2xl font-bold text-white font-outfit max-w-xl mx-auto leading-relaxed">
-            Designed specifically for landlords managing single & multi-family properties with zero clutter.
-          </h3>
+
+          <div className="flex flex-wrap items-center justify-center gap-x-8 sm:gap-x-12 md:gap-x-14 gap-y-3 text-slate-600 dark:text-zinc-400 text-xs sm:text-sm font-medium">
+            <div className="flex items-center space-x-2 hover:text-slate-900 dark:hover:text-white transition-colors cursor-default group">
+              <MessageSquare className="w-4 h-4 text-slate-400 dark:text-zinc-500 group-hover:text-emerald-500 dark:group-hover:text-emerald-400 transition-colors" />
+              <span>WhatsApp Chat</span>
+            </div>
+
+            <div className="flex items-center space-x-2 hover:text-slate-900 dark:hover:text-white transition-colors cursor-default group">
+              <Table className="w-4 h-4 text-slate-400 dark:text-zinc-500 group-hover:text-indigo-500 dark:group-hover:text-indigo-400 transition-colors" />
+              <span>Excel Sheets</span>
+            </div>
+
+            <div className="flex items-center space-x-2 hover:text-slate-900 dark:hover:text-white transition-colors cursor-default group">
+              <Calculator className="w-4 h-4 text-slate-400 dark:text-zinc-500 group-hover:text-amber-500 dark:group-hover:text-amber-400 transition-colors" />
+              <span>Calculator App</span>
+            </div>
+
+            <div className="flex items-center space-x-2 hover:text-slate-900 dark:hover:text-white transition-colors cursor-default group">
+              <Receipt className="w-4 h-4 text-slate-400 dark:text-zinc-500 group-hover:text-rose-500 dark:group-hover:text-rose-400 transition-colors" />
+              <span>Paper Receipts</span>
+            </div>
+          </div>
         </div>
+
+      </section>
+      </div>
+
+      {/* ========================================================================= */}
+      {/* 2. SECTION 1: WHAT IS RENTO ? (3 Wide Cyber Cards)                       */}
+      {/* ========================================================================= */}
+      <section className="relative z-10 py-16 sm:py-20 max-w-6xl mx-auto px-4 sm:px-6 text-center">
+        
+        <div className="pill-badge mb-3">
+          <span>✦</span>
+          <span>INTRODUCTION</span>
+        </div>
+
+        <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 dark:text-white font-outfit tracking-tight mb-3">
+          What is Rento ?
+        </h2>
+
+        {/* Subtitle with expanded width */}
+        <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 max-w-2xl sm:max-w-3xl mx-auto mb-10 leading-relaxed">
+          A dedicated property and rent management platform built on real-time sync — connecting offline tenant operations with instant digital receipts.
+        </p>
+
+        {/* 3 Horizontal Cyber Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 text-left">
+          
+          <div className="cyber-card p-6 flex items-start space-x-4 group">
+            <div className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-zinc-900 border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0 group-hover:border-slate-300 dark:group-hover:border-white/30 transition-colors shadow-2xs">
+              <Building2 className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white font-outfit tracking-tight mb-1">
+                Multi-Room Architecture
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
+                Manage residential villas, apartments, and rooms with live occupancy and security deposit records.
+              </p>
+            </div>
+          </div>
+
+          <div className="cyber-card p-6 flex items-start space-x-4 group">
+            <div className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-zinc-900 border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0 group-hover:border-slate-300 dark:group-hover:border-white/30 transition-colors shadow-2xs">
+              <Receipt className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white font-outfit tracking-tight mb-1">
+                Instant WhatsApp Receipts
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
+                Log UPI, cash, or bank collections in seconds and dispatch branded digital receipts with a single click.
+              </p>
+            </div>
+          </div>
+
+          <div className="cyber-card p-6 flex items-start space-x-4 group">
+            <div className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-zinc-900 border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0 group-hover:border-slate-300 dark:group-hover:border-white/30 transition-colors shadow-2xs">
+              <ShieldCheck className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white font-outfit tracking-tight mb-1">
+                Co-Host & Staff Permissions
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
+                Share property access with partners, family, and accountants with scoped Editor or Read-Only Viewer rights.
+              </p>
+            </div>
+          </div>
+
+        </div>
+
       </section>
 
-      {/* Closing CTA Section */}
-      <section className="relative z-10 py-24 max-w-5xl mx-auto px-4 sm:px-6 text-center">
-        <div className="p-10 sm:p-14 rounded-3xl bg-gradient-to-b from-zinc-900 to-zinc-950 border border-zinc-800 shadow-2xl relative overflow-hidden">
-          <div className="relative z-10 space-y-6">
-            <h2 className="text-3xl sm:text-5xl font-extrabold text-white font-outfit tracking-tight">
-              Start managing your properties effortlessly.
+      {/* ========================================================================= */}
+      {/* 3. SECTION 2: HOW IT WORKS (4 Practical Landlord Workflow Cards)         */}
+      {/* ========================================================================= */}
+      <section id="how-it-works" className="relative z-10 py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 text-center scroll-mt-10">
+        
+        <div className="pill-badge mb-3">
+          <span>✦</span>
+          <span>SETUP · RECORD · DISPATCH · TRACK</span>
+        </div>
+
+        <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 dark:text-white font-outfit tracking-tight mb-3">
+          How it Works
+        </h2>
+
+        {/* Subtitle with expanded width */}
+        <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 max-w-2xl sm:max-w-3xl mx-auto mb-12">
+          Add your properties, log rental collections with automatic math, dispatch instant WhatsApp receipts, and inspect balances in seconds.
+        </p>
+
+        {/* 4 Tall Vertical Cards Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 text-left">
+          
+          {/* Card 1: Setup Properties & Rooms */}
+          <div className="cyber-card p-6 flex flex-col justify-between h-[460px] group">
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300 font-bold">
+                  STEP 01
+                </span>
+                <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                  {currentProperty.occupancy} Active
+                </span>
+              </div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white font-outfit mb-1">
+                Set Up Property & Rooms
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed mb-3">
+                Configure buildings, set base room rent, and link assigned tenants.
+              </p>
+
+              {/* Selectable Property Buttons */}
+              <div className="space-y-1.5 mb-3">
+                {propertiesData.map((prop) => (
+                  <button
+                    key={prop.id}
+                    onClick={() => {
+                      setSelectedPropertyId(prop.id);
+                      setSelectedRoomIndex(0);
+                    }}
+                    className={`w-full text-left px-3 py-2 rounded-xl text-[11px] font-medium transition-all flex items-center justify-between border cursor-pointer ${
+                      selectedPropertyId === prop.id 
+                        ? 'bg-slate-100 dark:bg-white/10 border-slate-300 dark:border-white/30 text-slate-900 dark:text-white font-bold' 
+                        : 'bg-slate-50 dark:bg-zinc-950/60 border-slate-200 dark:border-white/5 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <span className="truncate">{prop.name}</span>
+                    <span className="font-mono text-[10px] text-slate-400">{prop.units}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Room Inspector Visual Card */}
+            <div className="p-3 rounded-2xl bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-white/10 space-y-2 mt-auto">
+              <div className="text-[10px] font-mono text-slate-500 dark:text-zinc-400 uppercase tracking-wider flex justify-between">
+                <span>Rooms in {currentProperty.name.split(' ')[0]}</span>
+                <span className="text-slate-900 dark:text-white font-bold">{currentProperty.totalRent}</span>
+              </div>
+              <div className="space-y-1">
+                {currentProperty.rooms.map((room, idx) => (
+                  <button
+                    key={room.name}
+                    onClick={() => setSelectedRoomIndex(idx)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-[10px] font-mono flex items-center justify-between border transition-all cursor-pointer ${
+                      selectedRoomIndex === idx 
+                        ? 'bg-white dark:bg-zinc-800 border-indigo-500/40 text-slate-900 dark:text-white font-bold shadow-2xs' 
+                        : 'bg-slate-50/50 dark:bg-zinc-900/40 border-transparent text-slate-600 dark:text-zinc-400 hover:border-slate-300 dark:hover:border-white/10'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <span className={`w-1.5 h-1.5 rounded-full ${room.status === 'Occupied' ? 'bg-emerald-500' : 'bg-amber-400'}`} />
+                      {room.name}: {room.tenant}
+                    </span>
+                    <span>{room.rent}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Card 2: Record Collections with Payment Math */}
+          <div className="cyber-card p-6 flex flex-col justify-between h-[460px] group">
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300 font-bold">
+                  STEP 02
+                </span>
+                <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">
+                  Instant Math
+                </span>
+              </div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white font-outfit mb-1">
+                Record Collections
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed mb-4">
+                Log payments via UPI, Cash, or Bank with split utility charges.
+              </p>
+            </div>
+
+            {/* Interactive Payment Logger */}
+            <div className="space-y-3 my-auto">
+              {/* Payment Mode Selector */}
+              <div>
+                <label className="text-[10px] font-mono text-slate-500 dark:text-zinc-400 uppercase tracking-wider block mb-1.5">
+                  Payment Mode
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(['UPI', 'Cash', 'Bank'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      onClick={() => setPaymentMode(mode)}
+                      className={`py-1.5 rounded-xl text-[11px] font-mono font-medium border text-center transition-all cursor-pointer ${
+                        paymentMode === mode
+                          ? 'bg-slate-900 text-white dark:bg-white dark:text-black border-transparent font-bold shadow-xs'
+                          : 'bg-slate-100 dark:bg-zinc-900 border-slate-200 dark:border-white/10 text-slate-600 dark:text-zinc-400'
+                      }`}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Quick Amount Chips */}
+              <div>
+                <label className="text-[10px] font-mono text-slate-500 dark:text-zinc-400 uppercase tracking-wider block mb-1.5">
+                  Base Rent Amount
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[10000, 14000, 18000].map((amt) => (
+                    <button
+                      key={amt}
+                      onClick={() => setRentAmount(amt)}
+                      className={`py-1.5 rounded-xl text-[11px] font-mono border text-center transition-all cursor-pointer ${
+                        rentAmount === amt
+                          ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-500/50 text-indigo-600 dark:text-indigo-300 font-bold'
+                          : 'bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-white/5 text-slate-600 dark:text-zinc-400'
+                      }`}
+                    >
+                      {currency}{amt.toLocaleString()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Utility Toggle */}
+              <button
+                onClick={() => setIncludeElectricity(!includeElectricity)}
+                className={`w-full p-2 rounded-xl text-[11px] font-mono border flex items-center justify-between transition-all cursor-pointer ${
+                  includeElectricity
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-white/5 text-slate-500 dark:text-zinc-500'
+                }`}
+              >
+                <span>+ Electricity Meter Charges</span>
+                <span className="font-bold">{includeElectricity ? `+${currency}1,250` : 'None'}</span>
+              </button>
+            </div>
+
+            {/* Calculated Total Box */}
+            <div className="p-2.5 rounded-xl bg-slate-900 text-white dark:bg-zinc-950 border border-slate-800 dark:border-white/10 flex items-center justify-between text-xs font-mono">
+              <span className="text-zinc-400">Total Logged:</span>
+              <span className="font-bold text-emerald-400 text-sm">
+                {currency}{(rentAmount + (includeElectricity ? 1250 : 0)).toLocaleString()} ({paymentMode})
+              </span>
+            </div>
+          </div>
+
+          {/* Card 3: Dispatch WhatsApp Receipt */}
+          <div className="cyber-card p-6 flex flex-col justify-between h-[460px] group">
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300 font-bold">
+                  STEP 03
+                </span>
+                <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                  Direct WhatsApp
+                </span>
+              </div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white font-outfit mb-1">
+                Dispatch Receipts
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed mb-3">
+                Auto-generate branded digital receipts and deliver straight to tenant WhatsApp.
+              </p>
+            </div>
+
+            {/* WhatsApp Digital Receipt Slip Preview */}
+            <div className="p-3.5 rounded-2xl bg-emerald-500/5 border border-emerald-500/20 my-auto text-left space-y-2">
+              <div className="flex items-center justify-between border-b border-emerald-500/10 pb-1.5">
+                <div className="flex items-center space-x-1.5 text-emerald-600 dark:text-emerald-400">
+                  <Receipt className="w-3.5 h-3.5" />
+                  <span className="text-[11px] font-bold font-mono">RENTO RECEIPT</span>
+                </div>
+                <span className="text-[9px] font-mono text-slate-400 dark:text-zinc-500">#RC-9042</span>
+              </div>
+
+              <div className="space-y-1 text-[11px] font-mono text-slate-700 dark:text-zinc-300">
+                <div className="flex justify-between">
+                  <span className="text-slate-400 dark:text-zinc-500">Tenant:</span>
+                  <span className="font-bold text-slate-900 dark:text-white">{currentRoom.tenant}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400 dark:text-zinc-500">Room:</span>
+                  <span>{currentRoom.name}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400 dark:text-zinc-500">Amount:</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">{currentRoom.rent}</span>
+                </div>
+              </div>
+
+              {receiptSent && (
+                <div className="pt-1 border-t border-emerald-500/10 flex items-center justify-between text-[10px] font-mono text-emerald-600 dark:text-emerald-400 animate-fadeIn">
+                  <span>✓ Delivered to WhatsApp</span>
+                  <span>Double Tick ✓✓</span>
+                </div>
+              )}
+            </div>
+
+            {/* Interactive Dispatch Button */}
+            <button
+              onClick={handleDispatchReceipt}
+              disabled={isSendingReceipt}
+              className={`w-full py-2.5 px-4 rounded-xl text-xs font-outfit font-bold transition-all flex items-center justify-center space-x-2 cursor-pointer shadow-sm ${
+                receiptSent 
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-black dark:hover:bg-zinc-200'
+              }`}
+            >
+              <MessageSquare className="w-4 h-4 text-emerald-400 fill-current" />
+              <span>
+                {isSendingReceipt ? 'Formatting PDF...' : receiptSent ? 'Receipt Delivered ✓' : 'Send WhatsApp Receipt'}
+              </span>
+            </button>
+          </div>
+
+          {/* Card 4: Automated Live Ledger */}
+          <div className="cyber-card p-6 flex flex-col justify-between h-[460px] group">
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300 font-bold">
+                  STEP 04
+                </span>
+                <span className="text-[10px] font-mono text-purple-600 dark:text-purple-400">
+                  Live Audit
+                </span>
+              </div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white font-outfit mb-1">
+                Live Ledger & Balances
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed mb-3">
+                Inspect synchronized rent payments, overdue alerts, and collection ledgers.
+              </p>
+            </div>
+
+            {/* Interactive Filter Pills */}
+            <div className="flex items-center space-x-1.5 mb-2">
+              {(['all', 'paid', 'pending'] as const).map((filter) => (
+                <button
+                  key={filter}
+                  onClick={() => setLedgerFilter(filter)}
+                  className={`px-2 py-0.5 rounded-lg text-[10px] font-mono uppercase transition-colors cursor-pointer ${
+                    ledgerFilter === filter
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-black font-bold'
+                      : 'bg-slate-100 dark:bg-zinc-900 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {filter}
+                </button>
+              ))}
+            </div>
+
+            {/* Realtime Ledger Rows */}
+            <div className="space-y-1.5 my-auto max-h-44 overflow-y-auto">
+              {filteredLedgerItems.map((item) => (
+                <div
+                  key={item.name}
+                  className="p-2 rounded-xl bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-white/5 flex items-center justify-between text-[11px] font-mono"
+                >
+                  <div>
+                    <div className="font-bold text-slate-900 dark:text-white">{item.name}</div>
+                    <div className="text-[9px] text-slate-400">{item.room}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-bold text-slate-900 dark:text-white">{item.amount}</div>
+                    <span className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold ${
+                      item.status === 'paid'
+                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
+                        : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400'
+                    }`}>
+                      {item.status.toUpperCase()}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Live Collection Progress */}
+            <div className="pt-2 text-[10px] font-mono text-slate-500 dark:text-zinc-400 flex items-center justify-between border-t border-slate-200 dark:border-white/10">
+              <span>Collection Pace</span>
+              <span className="text-emerald-600 dark:text-emerald-400 font-bold">88% Reconciled</span>
+            </div>
+          </div>
+
+        </div>
+
+      </section>
+
+      {/* ========================================================================= */}
+      {/* 4. SECTION 3: WHAT WE PROVIDE (Feature Cards: Search, Graphs, WhatsApp)  */}
+      {/* ========================================================================= */}
+      <section className="relative z-10 py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 text-center">
+        
+        <div className="pill-badge mb-3">
+          <span>✦</span>
+          <span>POWERFUL APP FEATURES</span>
+        </div>
+
+        <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 dark:text-white font-outfit tracking-tight mb-3">
+          What We Provide
+        </h2>
+
+        {/* Subtitle with expanded width */}
+        <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 max-w-2xl sm:max-w-3xl mx-auto mb-12">
+          Purpose-built features designed specifically for landlords, property owners, and rental managers to stay organized without spreadsheets.
+        </p>
+
+        {/* 3 Rich Feature Cards Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-left">
+          
+          {/* Card 1: Global Search & Tenant Filtering */}
+          <div className="cyber-card p-6 flex flex-col justify-between group">
+            <div>
+              <div className="w-full rounded-2xl bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-white/10 p-3.5 mb-4">
+                {/* Search Bar Input */}
+                <div className="relative mb-2.5">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search tenant, room, status..."
+                    className="w-full h-8 pl-8 pr-3 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-white/10 text-[11px] font-mono text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-white/30 transition-colors"
+                  />
+                </div>
+
+                {/* Status Filter Buttons */}
+                <div className="flex items-center space-x-1.5 mb-2.5">
+                  {(['all', 'paid', 'pending'] as const).map((filter) => (
+                    <button
+                      key={filter}
+                      onClick={() => setSearchFilter(filter)}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-mono uppercase transition-colors cursor-pointer ${
+                        searchFilter === filter
+                          ? 'bg-slate-900 text-white dark:bg-white dark:text-black font-bold'
+                          : 'bg-white dark:bg-zinc-900 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-white/5'
+                      }`}
+                    >
+                      {filter}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Filtered Results Stream */}
+                <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                  {filteredTenants.length > 0 ? (
+                    filteredTenants.slice(0, 3).map((item) => (
+                      <div 
+                        key={item.id} 
+                        className="p-2 rounded-xl bg-white dark:bg-zinc-900/60 border border-slate-200 dark:border-white/5 flex items-center justify-between text-[11px] font-mono"
+                      >
+                        <div>
+                          <div className="font-bold text-slate-900 dark:text-white">{item.name}</div>
+                          <div className="text-[9px] text-slate-400">{item.room} • {item.property}</div>
+                        </div>
+                        <div className="text-right">
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold ${
+                            item.status === 'paid'
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400'
+                              : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400'
+                          }`}>
+                            {item.status.toUpperCase()}
+                          </span>
+                          <div className="text-[10px] font-bold text-slate-800 dark:text-zinc-200 mt-0.5">{item.amount}</div>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-center py-4 text-xs font-mono text-slate-400">
+                      No matching records found
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <h3 className="text-base font-bold text-slate-900 dark:text-white font-outfit mb-1">
+                Instant Search & Smart Filters
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
+                Locate any tenant, room number, or payment status instantly across all properties. Filter between paid collections and pending dues with zero manual scrolling.
+              </p>
+            </div>
+          </div>
+
+          {/* Card 2: Visual Collection Graphs & Revenue Analytics */}
+          <div className="cyber-card p-6 flex flex-col justify-between group">
+            <div>
+              <div className="w-full rounded-2xl bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-white/10 p-3.5 mb-4">
+                {/* Header Stats */}
+                <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-200 dark:border-white/10">
+                  <div className="flex items-center space-x-1.5">
+                    <BarChart3 className="w-4 h-4 text-indigo-500" />
+                    <span className="text-[11px] font-bold font-mono text-slate-900 dark:text-white">{activeChartMonth} Trend</span>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[11px] font-bold font-mono text-emerald-600 dark:text-emerald-400">{activeMonthData.collected}</div>
+                    <div className="text-[9px] font-mono text-slate-400">{activeMonthData.rate} on-time</div>
+                  </div>
+                </div>
+
+                {/* Interactive Bar Chart */}
+                <div className="h-28 flex items-end justify-between gap-2 pt-2 px-1">
+                  {monthlyChartData.map((d) => (
+                    <button
+                      key={d.month}
+                      onClick={() => setActiveChartMonth(d.month)}
+                      className="flex-1 flex flex-col items-center group/bar cursor-pointer"
+                    >
+                      <div className="w-full bg-slate-200 dark:bg-zinc-800 rounded-t-md relative flex items-end h-20 overflow-hidden">
+                        <div
+                          style={{ height: d.barHeight }}
+                          className={`w-full rounded-t-md transition-all duration-300 ${
+                            activeChartMonth === d.month
+                              ? 'bg-indigo-600 dark:bg-white shadow-md'
+                              : 'bg-slate-400 dark:bg-zinc-600 group-hover/bar:bg-indigo-400'
+                          }`}
+                        />
+                      </div>
+                      <span className={`text-[9px] font-mono mt-1 ${
+                        activeChartMonth === d.month
+                          ? 'font-bold text-slate-900 dark:text-white'
+                          : 'text-slate-400 dark:text-zinc-500'
+                      }`}>
+                        {d.month}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Bottom Metric Pill */}
+                <div className="mt-2.5 pt-2 border-t border-slate-200 dark:border-white/10 flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-zinc-400">
+                  <span>Pending Arrears:</span>
+                  <span className="font-bold text-amber-600 dark:text-amber-400">{activeMonthData.overdue}</span>
+                </div>
+              </div>
+
+              <h3 className="text-base font-bold text-slate-900 dark:text-white font-outfit mb-1">
+                Visual Revenue & Collection Analytics
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
+                Interactive financial charts that showcase monthly collection trends, occupancy rates, and pending arrears visually — replacing messy spreadsheets forever.
+              </p>
+            </div>
+          </div>
+
+          {/* Card 3: WhatsApp Digital Receipts & Multi-Property Units */}
+          <div className="cyber-card p-6 flex flex-col justify-between group">
+            <div>
+              <div className="w-full rounded-2xl bg-slate-100 dark:bg-zinc-950 border border-slate-200 dark:border-white/10 p-3.5 mb-4">
+                {/* Mode Tabs */}
+                <div className="flex items-center space-x-2 pb-2 mb-2 border-b border-slate-200 dark:border-white/10">
+                  <button
+                    onClick={() => setFeatureTab('receipt')}
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-mono transition-colors cursor-pointer ${
+                      featureTab === 'receipt'
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-black font-bold'
+                        : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    WhatsApp Receipt
+                  </button>
+                  <button
+                    onClick={() => setFeatureTab('units')}
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-mono transition-colors cursor-pointer ${
+                      featureTab === 'units'
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-black font-bold'
+                        : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Portfolio Units
+                  </button>
+                </div>
+
+                {featureTab === 'receipt' ? (
+                  <div className="space-y-2 text-left">
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-white/5 space-y-1 text-[11px] font-mono">
+                      <div className="flex justify-between items-center">
+                        <span className="font-bold text-slate-900 dark:text-white">Arun Kumar</span>
+                        <span className="text-emerald-600 dark:text-emerald-400 font-bold">{currency}14,000</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400">Anna Nagar Villa • Room 101</div>
+                      <div className="text-[9px] text-slate-500">Paid via UPI • 12 Oct 2026</div>
+                    </div>
+
+                    <button
+                      onClick={() => setDemoReceiptSent(!demoReceiptSent)}
+                      className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-mono font-bold flex items-center justify-center space-x-1.5 transition-colors cursor-pointer"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>{demoReceiptSent ? '✓ Sent to WhatsApp' : 'Dispatch via WhatsApp'}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 text-left">
+                    <div className="p-2 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-white/5 flex justify-between items-center text-[11px] font-mono">
+                      <span>3 Active Properties</span>
+                      <span className="font-bold text-slate-900 dark:text-white">12 Rooms</span>
+                    </div>
+                    <div className="p-2 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-white/5 flex justify-between items-center text-[11px] font-mono">
+                      <span>Total Monthly Run-rate</span>
+                      <span className="font-bold text-emerald-600 dark:text-emerald-400">{currency}1,42,500</span>
+                    </div>
+                    <div className="p-2 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-white/5 flex justify-between items-center text-[11px] font-mono">
+                      <span>Occupancy Index</span>
+                      <span className="font-bold text-indigo-600 dark:text-indigo-400">94.2%</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <h3 className="text-base font-bold text-slate-900 dark:text-white font-outfit mb-1">
+                WhatsApp Receipts & Portfolio Management
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
+                Dispatch branded digital receipts straight to tenant WhatsApp chats with one tap, and manage multiple villas, apartments, and floors in unified harmony.
+              </p>
+            </div>
+          </div>
+
+        </div>
+
+      </section>
+
+      {/* ========================================================================= */}
+      {/* 5. CLOSING CALL TO ACTION                                                 */}
+      {/* ========================================================================= */}
+      <section className="relative z-10 py-16 sm:py-20 max-w-6xl mx-auto px-4 sm:px-6 text-center">
+        <div className="rounded-3xl bg-slate-900 text-white dark:bg-zinc-950 p-8 sm:p-14 md:py-16 lg:py-20 border border-slate-800 dark:border-white/10 shadow-xl relative overflow-hidden flex flex-col items-center justify-center min-h-[360px] md:min-h-[400px]">
+          
+          {/* Left 3D Building Illustration */}
+          <div className="hidden md:block absolute left-2 lg:left-6 xl:left-8 -translate-x-[10px] bottom-0 pointer-events-none select-none z-0">
+            <img 
+              src="/cta-building.png" 
+              alt="3D Rental Property Illustration" 
+              className="w-44 md:w-52 lg:w-64 xl:w-72 h-auto object-contain drop-shadow-[0_20px_30px_rgba(0,0,0,0.7)]"
+            />
+          </div>
+
+          {/* Center Content */}
+          <div className="relative z-10 max-w-lg lg:max-w-xl mx-auto space-y-4">
+            <div className="pill-badge !bg-white/10 !border-white/20 !text-white mx-auto">
+              <span>✦</span>
+              <span>GET STARTED TODAY</span>
+            </div>
+
+            <h2 className="text-2xl sm:text-4xl md:text-5xl font-extrabold font-outfit tracking-tight leading-tight">
+              Take total control of your rental business.
             </h2>
-            <p className="text-sm sm:text-base text-zinc-400 max-w-xl mx-auto">
-              Join modern landlords who track rent payments, documents, and co-owner access with complete clarity.
+
+            {/* Subtitle with expanded width */}
+            <p className="text-xs sm:text-sm text-zinc-400 max-w-md sm:max-w-lg mx-auto">
+              Join property owners who replaced spreadsheet chaos with the precision of Rento.
             </p>
-            <div className="pt-2">
+
+            <div className="pt-2 flex items-center justify-center">
               <button
                 onClick={onOpenAuth}
-                className="px-8 py-4 rounded-2xl bg-white text-zinc-950 font-bold text-sm hover:bg-zinc-200 transition-all shadow-xl hover:shadow-white/10 inline-flex items-center space-x-2 group cursor-pointer"
+                className="w-full sm:w-auto px-8 py-3.5 rounded-full bg-white text-slate-950 hover:bg-zinc-200 font-bold text-sm font-outfit transition-all shadow-lg inline-flex items-center justify-center space-x-2 group cursor-pointer"
               >
-                <span>Get Started Now</span>
+                <span>Get Started</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </button>
             </div>
           </div>
+
+          {/* Right 3D Clipboard Illustration */}
+          <div className="hidden md:block absolute right-2 lg:right-6 xl:right-8 bottom-0 pointer-events-none select-none z-0">
+            <img 
+              src="/cta-clipboard.png" 
+              alt="3D Verified Rental Ledger Illustration" 
+              className="w-40 md:w-48 lg:w-56 xl:w-64 h-auto object-contain drop-shadow-[0_20px_30px_rgba(0,0,0,0.7)]"
+            />
+          </div>
+
         </div>
       </section>
 
-      {/* Minimal Footer */}
-      <footer className="relative z-10 py-8 border-t border-zinc-900 text-xs text-zinc-500">
+      {/* ========================================================================= */}
+      {/* 6. MINIMALIST FOOTER                                                      */}
+      {/* ========================================================================= */}
+      <footer className="relative z-10 py-8 border-t border-slate-200 dark:border-white/10 text-xs text-slate-500 dark:text-zinc-500 bg-white dark:bg-black transition-colors">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center space-x-2">
-            <div className="w-6 h-6 rounded-lg bg-white text-zinc-950 flex items-center justify-center font-black text-xs font-outfit">
-              R
-            </div>
-            <span className="font-bold text-zinc-200 text-sm font-outfit">RentLedger</span>
-            <span className="text-zinc-600">• Property & Rent Management System</span>
+          <div className="flex items-center space-x-3">
+            <img src="/logo.png" alt="Rento Logo" className="w-6 h-6 object-contain" />
+            <span className="font-bold text-slate-900 dark:text-white font-outfit text-sm">Rento</span>
+            <span>•</span>
+            <span>Smart Property & Rent Management</span>
           </div>
-          <div className="flex items-center space-x-6">
-            <button onClick={onOpenAuth} className="hover:text-zinc-300 transition-colors">Sign In</button>
-            <button onClick={onOpenAuth} className="hover:text-zinc-300 transition-colors">Get Started</button>
+
+          <div className="flex items-center space-x-5 text-xs font-medium">
+            <div className="flex items-center space-x-1.5 text-emerald-600 dark:text-emerald-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span>All Systems Operational</span>
+            </div>
+            <button onClick={onOpenAuth} className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer font-bold">
+              Get Started
+            </button>
           </div>
         </div>
       </footer>

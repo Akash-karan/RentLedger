@@ -1,219 +1,224 @@
-import { House, Payment, CurrencySymbol, ImportExportData } from '../types';
+import { House, Payment, CurrencySymbol, ImportExportData, RoomDetails, AddressProofFile, PROOF_ALLOWED_TYPES } from '../types';
 
 const getCleanEmailKey = (userEmail?: string | null): string => {
   if (!userEmail || !userEmail.trim()) return 'guest';
   return userEmail.trim().toLowerCase().replace(/[^a-z0-9]/g, '_');
 };
 
-const getHousesKey = (userEmail?: string | null): string => {
-  return `rentledger_houses_v4_${getCleanEmailKey(userEmail)}`;
+const getHousesKey = (userEmail?: string | null): string => `rentledger_houses_v4_${getCleanEmailKey(userEmail)}`;
+const getPaymentsKey = (userEmail?: string | null): string => `rentledger_payments_v4_${getCleanEmailKey(userEmail)}`;
+const getCurrencyKey = (userEmail?: string | null): string => `rentledger_currency_v4_${getCleanEmailKey(userEmail)}`;
+const getCacheKey = (userId: string): string => `rentledger_cache_v5_${userId}`;
+
+const CURRENCIES: CurrencySymbol[] = ['₹', '$', '€', '£'];
+const PAYMENT_STATUSES = ['Paid', 'Partial', 'Advance'];
+const MAX_IMPORT_HOUSES = 500;
+const MAX_IMPORT_PAYMENTS = 50000;
+const MAX_INLINE_PROOF_CHARS = 7_500_000;
+const SAFE_DATA_URL = /^data:(application\/pdf|image\/(jpeg|png|webp));base64,/i;
+
+const readJson = <T>(key: string, fallback: T): T => {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
 };
 
-const getPaymentsKey = (userEmail?: string | null): string => {
-  return `rentledger_payments_v4_${getCleanEmailKey(userEmail)}`;
+const writeJson = (key: string, value: unknown): boolean => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    // Quota exceeded (large ID documents in demo mode) – keep the in-memory state.
+    return false;
+  }
 };
 
-const getCurrencyKey = (userEmail?: string | null): string => {
-  return `rentledger_currency_v4_${getCleanEmailKey(userEmail)}`;
+/** Cached copies never hold document bytes; cloud documents are fetched on demand. */
+const stripProofData = (houses: House[]): House[] =>
+  houses.map((h) => ({
+    ...h,
+    roomsDetails: h.roomsDetails?.map((r) =>
+      r.tenantAddressProofFile?.fileData && r.tenantAddressProofFile.storagePath
+        ? { ...r, tenantAddressProofFile: { ...r.tenantAddressProofFile, fileData: undefined } }
+        : r.tenantAddressProofFile?.fileData
+          ? { ...r, tenantAddressProofFile: undefined }
+          : r,
+    ),
+  }));
+
+const csvCell = (value: unknown): string => {
+  let s = String(value ?? '');
+  // Neutralise spreadsheet formula injection.
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
 };
+
+const str = (v: unknown, max: number): string | undefined =>
+  typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined;
+const num = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.min(n, 99999999) : 0;
+};
+
+const sanitizeProof = (v: any): AddressProofFile | undefined => {
+  if (!v || typeof v !== 'object') return undefined;
+  if (typeof v.fileData !== 'string' || !SAFE_DATA_URL.test(v.fileData) || v.fileData.length > MAX_INLINE_PROOF_CHARS) {
+    return undefined;
+  }
+  const fileType = v.fileData.slice(5, v.fileData.indexOf(';')).toLowerCase();
+  if (!PROOF_ALLOWED_TYPES.includes(fileType)) return undefined;
+  return { fileName: str(v.fileName, 200) || 'Tenant_Document', fileData: v.fileData, fileType, fileSize: num(v.fileSize) || undefined };
+};
+
+const sanitizeRoom = (v: any, idx: number): RoomDetails => ({
+  id: str(v?.id, 64) || `room-${idx}`,
+  name: str(v?.name, 80) || `Room ${idx + 1}`,
+  monthlyRent: num(v?.monthlyRent),
+  advanceAmount: v?.advanceAmount !== undefined && v?.advanceAmount !== null ? num(v.advanceAmount) : undefined,
+  tenantName: str(v?.tenantName, 120),
+  tenantPhone: str(v?.tenantPhone, 20),
+  tenantCountryCode: str(v?.tenantCountryCode, 6) || '+91',
+  tenantAddressProofType: str(v?.tenantAddressProofType, 40),
+  tenantAddressProofFile: sanitizeProof(v?.tenantAddressProofFile),
+});
 
 export const storageService = {
+  // ---- Demo mode (no Supabase project) – data lives only in this browser ----
+
   getHouses(userEmail?: string | null): House[] {
-    const key = getHousesKey(userEmail);
-    const data = localStorage.getItem(key);
-    if (!data) {
-      // Fallback to v3 if v4 is empty
-      const legacyData = localStorage.getItem('rentledger_houses_v3');
-      if (legacyData && (!userEmail || userEmail === 'guest')) {
-        try {
-          const parsed = JSON.parse(legacyData);
-          this.saveHouses(parsed, userEmail);
-          return parsed;
-        } catch {
-          return [];
-        }
-      }
-      return [];
-    }
-    try {
-      return JSON.parse(data);
-    } catch {
-      return [];
-    }
+    return readJson<House[]>(getHousesKey(userEmail), []);
   },
 
-  saveHouses(houses: House[], userEmail?: string | null): void {
-    const key = getHousesKey(userEmail);
-    localStorage.setItem(key, JSON.stringify(houses));
-  },
-
-  addOrUpdateHouse(houseData: Omit<House, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, userEmail?: string | null): House {
-    const houses = this.getHouses(userEmail);
-    const nowIso = new Date().toISOString();
-
-    if (houseData.id) {
-      const index = houses.findIndex(h => h.id === houseData.id);
-      if (index !== -1) {
-        const updated: House = {
-          ...houses[index],
-          ...houseData,
-          updatedAt: nowIso,
-        };
-        houses[index] = updated;
-        this.saveHouses(houses, userEmail);
-        return updated;
-      }
-    }
-
-    const newHouse: House = {
-      ...houseData,
-      id: houseData.id || `h-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-    houses.push(newHouse);
-    this.saveHouses(houses, userEmail);
-    return newHouse;
-  },
-
-  deleteHouse(houseId: string, userEmail?: string | null): void {
-    const houses = this.getHouses(userEmail).filter(h => h.id !== houseId);
-    this.saveHouses(houses, userEmail);
-    const payments = this.getPayments(userEmail).filter(p => p.houseId !== houseId);
-    this.savePayments(payments, userEmail);
+  saveHouses(houses: House[], userEmail?: string | null): boolean {
+    return writeJson(getHousesKey(userEmail), houses);
   },
 
   getPayments(userEmail?: string | null): Payment[] {
-    const key = getPaymentsKey(userEmail);
-    const data = localStorage.getItem(key);
-    if (!data) {
-      const legacyData = localStorage.getItem('rentledger_payments_v3');
-      if (legacyData && (!userEmail || userEmail === 'guest')) {
-        try {
-          const parsed = JSON.parse(legacyData);
-          this.savePayments(parsed, userEmail);
-          return parsed;
-        } catch {
-          return [];
-        }
-      }
-      return [];
-    }
-    try {
-      return JSON.parse(data);
-    } catch {
-      return [];
-    }
+    return readJson<Payment[]>(getPaymentsKey(userEmail), []);
   },
 
-  savePayments(payments: Payment[], userEmail?: string | null): void {
-    const key = getPaymentsKey(userEmail);
-    localStorage.setItem(key, JSON.stringify(payments));
+  savePayments(payments: Payment[], userEmail?: string | null): boolean {
+    return writeJson(getPaymentsKey(userEmail), payments);
   },
 
-  addOrUpdatePayment(paymentData: Omit<Payment, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, userEmail?: string | null): Payment {
-    const payments = this.getPayments(userEmail);
-    const nowIso = new Date().toISOString();
-
-    if (paymentData.id) {
-      const index = payments.findIndex(p => p.id === paymentData.id);
-      if (index !== -1) {
-        const updated: Payment = {
-          ...payments[index],
-          ...paymentData,
-          updatedAt: nowIso,
-        };
-        payments[index] = updated;
-        this.savePayments(payments, userEmail);
-        return updated;
-      }
-    }
-
-    const newPayment: Payment = {
-      ...paymentData,
-      id: paymentData.id || `p-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-    payments.push(newPayment);
-    this.savePayments(payments, userEmail);
-    return newPayment;
+  getCurrency(userKey?: string | null): CurrencySymbol {
+    const saved = localStorage.getItem(getCurrencyKey(userKey));
+    return saved && CURRENCIES.includes(saved as CurrencySymbol) ? (saved as CurrencySymbol) : '₹';
   },
 
-  deletePayment(paymentId: string, userEmail?: string | null): void {
-    const payments = this.getPayments(userEmail).filter(p => p.id !== paymentId);
-    this.savePayments(payments, userEmail);
+  setCurrency(currency: CurrencySymbol, userKey?: string | null): void {
+    localStorage.setItem(getCurrencyKey(userKey), currency);
   },
 
-  getCurrency(userEmail?: string | null): CurrencySymbol {
-    const key = getCurrencyKey(userEmail);
-    const saved = localStorage.getItem(key);
-    if (saved && (saved === '₹' || saved === '$' || saved === '€' || saved === '£')) {
-      return saved as CurrencySymbol;
-    }
-    return '₹';
+  /** Removes the pre-cloud, email-keyed copy once it has been uploaded. */
+  clearLegacyData(userEmail: string): void {
+    localStorage.removeItem(getHousesKey(userEmail));
+    localStorage.removeItem(getPaymentsKey(userEmail));
   },
 
-  setCurrency(currency: CurrencySymbol, userEmail?: string | null): void {
-    const key = getCurrencyKey(userEmail);
-    localStorage.setItem(key, currency);
+  // ---- Cloud mode – per-user cache for instant first paint ----
+
+  readCache(userId: string): { houses: House[]; payments: Payment[] } | null {
+    const cached = readJson<{ houses?: House[]; payments?: Payment[] } | null>(getCacheKey(userId), null);
+    if (!cached || !Array.isArray(cached.houses) || !Array.isArray(cached.payments)) return null;
+    return { houses: cached.houses, payments: cached.payments };
   },
 
-  exportJSON(userEmail?: string | null): string {
+  writeCache(userId: string, houses: House[], payments: Payment[]): void {
+    writeJson(getCacheKey(userId), { houses: stripProofData(houses), payments });
+  },
+
+  clearCache(userId: string): void {
+    localStorage.removeItem(getCacheKey(userId));
+  },
+
+  // ---- Export / import (operates on what the user currently sees) ----
+
+  exportJSON(houses: House[], payments: Payment[], currency: CurrencySymbol): string {
     const data: ImportExportData = {
-      version: '3.0',
+      version: '5.0',
       exportedAt: new Date().toISOString(),
-      houses: this.getHouses(userEmail),
-      payments: this.getPayments(userEmail),
-      currencySymbol: this.getCurrency(userEmail),
+      houses: stripProofData(houses).map(({ userRole, isOwner, sharedUsers, ...h }) => h),
+      payments,
+      currencySymbol: currency,
     };
     return JSON.stringify(data, null, 2);
   },
 
-  exportCSV(userEmail?: string | null): string {
-    const houses = this.getHouses(userEmail);
-    const houseMap = new Map(houses.map(h => [h.id, h.name]));
-    const payments = this.getPayments(userEmail);
-
+  exportCSV(houses: House[], payments: Payment[]): string {
+    const houseMap = new Map(houses.map((h) => [h.id, h.name]));
     const headers = ['Payment ID', 'Property Name', 'Room', 'Amount', 'Payment Date', 'Payment Mode', 'Status', 'Notes'];
-    const rows = payments.map(p => [
-      `"${p.id}"`,
-      `"${(houseMap.get(p.houseId) || 'Unknown Property').replace(/"/g, '""')}"`,
-      `"${(p.room || '').replace(/"/g, '""')}"`,
+    const rows = payments.map((p) => [
+      csvCell(p.id),
+      csvCell(houseMap.get(p.houseId) || 'Unknown Property'),
+      csvCell(p.room || ''),
       p.amount,
-      `"${p.paymentDate}"`,
-      `"${(p.paymentMode || '').replace(/"/g, '""')}"`,
-      `"${p.status}"`,
-      `"${(p.notes || '').replace(/"/g, '""')}"`
+      csvCell(p.paymentDate),
+      csvCell(p.paymentMode || ''),
+      csvCell(p.status),
+      csvCell(p.notes || ''),
     ]);
-
-    return [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    return [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
   },
 
-  importJSON(jsonString: string, userEmail?: string | null): { success: boolean; message?: string } {
+  /** Parses and sanitises a backup file. Nothing is saved here. */
+  parseImport(jsonString: string): { houses: House[]; payments: Payment[]; currency?: CurrencySymbol } {
+    let parsed: any;
     try {
-      const parsed = JSON.parse(jsonString) as ImportExportData;
-      if (!parsed || !Array.isArray(parsed.houses) || !Array.isArray(parsed.payments)) {
-        return { success: false, message: 'Invalid file structure' };
-      }
-
-      this.saveHouses(parsed.houses, userEmail);
-      this.savePayments(parsed.payments, userEmail);
-      if (parsed.currencySymbol) {
-        this.setCurrency(parsed.currencySymbol, userEmail);
-      }
-      return { success: true };
+      parsed = JSON.parse(jsonString);
     } catch {
-      return { success: false, message: 'Failed to parse JSON file' };
+      throw new Error('This file is not valid JSON.');
     }
-  },
+    if (!parsed || !Array.isArray(parsed.houses) || !Array.isArray(parsed.payments)) {
+      throw new Error('This is not a Rento backup file.');
+    }
+    if (parsed.houses.length > MAX_IMPORT_HOUSES || parsed.payments.length > MAX_IMPORT_PAYMENTS) {
+      throw new Error('This backup is too large to import.');
+    }
 
-  clearAllData(userEmail?: string | null): void {
-    const housesKey = getHousesKey(userEmail);
-    const paymentsKey = getPaymentsKey(userEmail);
-    const currencyKey = getCurrencyKey(userEmail);
-    localStorage.removeItem(housesKey);
-    localStorage.removeItem(paymentsKey);
-    localStorage.removeItem(currencyKey);
+    const now = new Date().toISOString();
+    const houses: House[] = parsed.houses
+      .filter((h: any) => h && typeof h === 'object' && str(h.id, 64) && str(h.name, 120))
+      .map((h: any) => {
+        const roomsDetails = Array.isArray(h.roomsDetails) ? h.roomsDetails.slice(0, 200).map(sanitizeRoom) : [];
+        const dueDay = Math.round(Number(h.dueDay));
+        return {
+          id: str(h.id, 64)!,
+          name: str(h.name, 120)!,
+          address: str(h.address, 500),
+          location: str(h.location, 500),
+          dueDay: dueDay >= 1 && dueDay <= 31 ? dueDay : 5,
+          rooms: roomsDetails.map((r: RoomDetails) => r.name),
+          roomsDetails,
+          createdAt: str(h.createdAt, 40) || now,
+          updatedAt: now,
+        };
+      });
+
+    const houseIds = new Set(houses.map((h) => h.id));
+    const payments: Payment[] = parsed.payments
+      .filter((p: any) =>
+        p && typeof p === 'object' && houseIds.has(p.houseId) &&
+        typeof p.paymentDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.paymentDate) &&
+        Number(p.amount) > 0,
+      )
+      .map((p: any) => ({
+        id: str(p.id, 64) || crypto.randomUUID(),
+        houseId: p.houseId,
+        room: str(p.room, 80),
+        amount: num(p.amount),
+        paymentDate: p.paymentDate,
+        paymentMode: str(p.paymentMode, 40) || 'Other',
+        status: PAYMENT_STATUSES.includes(p.status) ? p.status : 'Paid',
+        notes: str(p.notes, 1000),
+        createdAt: str(p.createdAt, 40) || now,
+        updatedAt: now,
+      }));
+
+    const currency = CURRENCIES.includes(parsed.currencySymbol) ? parsed.currencySymbol : undefined;
+    return { houses, payments, currency };
   },
 };

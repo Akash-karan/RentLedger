@@ -1,43 +1,57 @@
 import React, { useState } from 'react';
-import { User } from '@supabase/supabase-js';
-import { Building2, User as UserIcon, Phone, MapPin, CheckCircle2 } from 'lucide-react';
 import { ModalPortal } from '../Common/ModalPortal';
+import { AppUser, OwnerProfile, authService } from '../../services/authService';
 
 interface OnboardingModalProps {
-  user: User;
-  onComplete: (profile: { name: string; phone: string; email: string; location: string }) => void;
+  user: AppUser;
+  onComplete: (profile: OwnerProfile) => Promise<void>;
 }
 
 export const OnboardingModal: React.FC<OnboardingModalProps> = ({ user, onComplete }) => {
-  const defaultName = user.user_metadata?.full_name || user.user_metadata?.name || '';
+  const existing = authService.getProfile(user);
   const defaultEmail = user.email || '';
 
-  const [name, setName] = useState(defaultName);
-  const [phone, setPhone] = useState('');
-  const [location, setLocation] = useState('');
+  const [name, setName] = useState(existing.name);
+  const [phone, setPhone] = useState(existing.phone);
+  const [location, setLocation] = useState(existing.location);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
       setError('Please enter your full name.');
       return;
     }
-    if (!phone.trim()) {
-      setError('Please enter your contact phone number.');
+    const cleanPhone = phone.replace(/\D/g, '');
+    if (cleanPhone.length !== 10) {
+      setError('Phone number must be exactly 10 digits.');
       return;
     }
     if (!location.trim()) {
-      setError('Please enter your city/location.');
+      setError('Please enter your location.');
       return;
     }
 
-    onComplete({
-      name: name.trim(),
-      phone: phone.trim(),
-      email: defaultEmail,
-      location: location.trim(),
-    });
+    if (name.trim().length > 120 || location.trim().length > 120) {
+      setError('Name and location must be 120 characters or fewer.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await onComplete({ name: name.trim(), phone: cleanPhone, location: location.trim() });
+    } catch (err: any) {
+      setError(err?.message || 'Could not save your profile. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value.replace(/\D/g, '').slice(0, 10);
+    setPhone(val);
+    setError(null);
   };
 
   return (
@@ -47,15 +61,9 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ user, onComple
           
           {/* Header */}
           <div className="text-center space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 mx-auto flex items-center justify-center shadow-md">
-              <Building2 className="w-6 h-6" />
-            </div>
             <h2 className="font-outfit text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight pt-1">
               Account Profile
             </h2>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium max-w-xs mx-auto">
-              Please provide your contact details for automated receipt headers and property management.
-            </p>
           </div>
 
           {error && (
@@ -86,20 +94,15 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ user, onComple
               <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-1">
                 Full Name *
               </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  required
-                  autoComplete="name"
-                  placeholder="e.g. John Doe"
-                  value={name}
-                  onChange={(e) => { setName(e.target.value); setError(null); }}
-                  className={`w-full form-control-plain text-xs font-medium ${name ? 'pl-3' : 'pl-9'}`}
-                />
-                {!name && (
-                  <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                )}
-              </div>
+              <input
+                type="text"
+                required
+                autoComplete="name"
+                placeholder="e.g. John Doe"
+                value={name}
+                onChange={(e) => { setName(e.target.value); setError(null); }}
+                className="w-full form-control-plain text-xs font-medium"
+              />
             </div>
 
             {/* Phone Number */}
@@ -107,49 +110,41 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ user, onComple
               <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-1">
                 Phone Number *
               </label>
-              <div className="relative">
-                <input
-                  type="tel"
-                  required
-                  autoComplete="tel"
-                  placeholder="+1 (555) 000-0000"
-                  value={phone}
-                  onChange={(e) => { setPhone(e.target.value); setError(null); }}
-                  className={`w-full form-control-plain text-xs font-medium ${phone ? 'pl-3' : 'pl-9'}`}
-                />
-                {!phone && (
-                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                )}
-              </div>
+              <input
+                type="tel"
+                required
+                autoComplete="tel"
+                maxLength={10}
+                placeholder="10-digit mobile number"
+                value={phone}
+                onChange={handlePhoneChange}
+                className="w-full form-control-plain text-xs font-medium"
+              />
             </div>
 
             {/* Location */}
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-1">
-                City / Location *
+                Location *
               </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  required
-                  autoComplete="address-level2"
-                  placeholder="San Francisco, CA"
-                  value={location}
-                  onChange={(e) => { setLocation(e.target.value); setError(null); }}
-                  className={`w-full form-control-plain text-xs font-medium ${location ? 'pl-3' : 'pl-9'}`}
-                />
-                {!location && (
-                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                )}
-              </div>
+              <input
+                type="text"
+                required
+                autoComplete="address-level2"
+                placeholder="e.g. Mumbai"
+                value={location}
+                onChange={(e) => { setLocation(e.target.value); setError(null); }}
+                className="w-full form-control-plain text-xs font-medium"
+              />
             </div>
 
             {/* Submit */}
             <button
               type="submit"
-              className="btn-primary w-full py-3 text-xs font-bold shadow-md cursor-pointer flex items-center justify-center mt-2"
+              disabled={saving}
+              className="btn-primary w-full py-3 text-xs font-bold shadow-md cursor-pointer flex items-center justify-center mt-2 disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              <span>Complete Setup</span>
+              <span>{saving ? 'Saving...' : 'Complete Setup'}</span>
             </button>
           </form>
 

@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { X, Send, Eye, Edit3, UserPlus, AlertCircle } from 'lucide-react';
+import { X, Eye, Edit3, AlertCircle } from 'lucide-react';
 import { House, ShareRole } from '../../types';
 import { ModalPortal } from '../Common/ModalPortal';
 import { toast } from '../Common/Toast';
-import { shareService } from '../../services/shareService';
+import { shareService, EMAIL_PATTERN } from '../../services/shareService';
+import { Button } from '../Common/Button';
 
 interface InvitePropertyModalProps {
   isOpen: boolean;
@@ -29,8 +30,9 @@ export const InvitePropertyModal: React.FC<InvitePropertyModalProps> = ({
 
   const handleSendInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inviteeEmail.trim()) {
-      setError('Please enter the email ID of the person to share with.');
+    const email = inviteeEmail.trim().toLowerCase();
+    if (!EMAIL_PATTERN.test(email)) {
+      setError('Enter a valid email address.');
       return;
     }
 
@@ -38,17 +40,26 @@ export const InvitePropertyModal: React.FC<InvitePropertyModalProps> = ({
     setError(null);
 
     try {
-      await shareService.addDirectShare({
+      const result = await shareService.addShare({
         ownerId: currentUser.id,
         ownerEmail: currentUser.email,
-        inviteeEmail: inviteeEmail.trim(),
+        inviteeEmail: email,
         houseId: targetHouse.id,
-        houseName: targetHouse.name,
         role,
       });
 
-      toast.show('Invite sent successfully');
-      onSuccess('Invite sent successfully');
+      let message: string;
+      if (!result.created) {
+        message = `${email} already has access. Role set to ${role}.`;
+        toast.show(message, 'info');
+      } else if (result.emailSent) {
+        message = `Access granted and invite emailed to ${email}`;
+        toast.show(message);
+      } else {
+        message = `Access granted to ${email}, but the email could not be sent. Let them know to sign in with this address.`;
+        toast.show(message, 'info', 6000);
+      }
+      onSuccess(message);
       onClose();
       setInviteeEmail('');
     } catch (err: any) {
@@ -61,114 +72,104 @@ export const InvitePropertyModal: React.FC<InvitePropertyModalProps> = ({
   return (
     <ModalPortal>
       <div className="modal-overlay animate-fadeIn">
-        <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5 animate-scaleUp">
+        <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full shadow-2xl flex flex-col max-h-[85vh] overflow-hidden animate-scaleUp">
           
           {/* Header */}
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800/80 pb-4">
-            <div className="flex items-center space-x-3">
-              <div className="w-10 h-10 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-zinc-950 flex items-center justify-center shadow-md">
-                <UserPlus className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="font-outfit text-base font-bold text-slate-900 dark:text-white">
-                  Property Collaboration
-                </h2>
-                <p className="text-xs text-slate-400 dark:text-zinc-500 font-medium">
-                  Grant team access to manage {targetHouse.name}
-                </p>
-              </div>
-            </div>
+          <div className="px-6 py-4 border-b border-slate-100 dark:border-zinc-800/80 flex items-center justify-between shrink-0">
+            <h2 className="font-outfit text-lg font-bold text-slate-900 dark:text-white">
+              Property Collaboration
+            </h2>
             <button
+              type="button"
               onClick={onClose}
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          {error && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center space-x-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
+          {/* Content */}
+          <div className="p-6 space-y-4 overflow-y-auto flex-1">
+            {error && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center space-x-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
 
-          {/* Minimal Clean Form */}
-          <form onSubmit={handleSendInvite} className="space-y-4">
-            
-            {/* Invitee Email Input */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-1.5">
-                Recipient Email *
-              </label>
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                placeholder="colleague@example.com"
-                value={inviteeEmail}
-                onChange={(e) => setInviteeEmail(e.target.value)}
-                className="w-full form-control-plain text-xs font-medium"
-              />
-            </div>
+            {/* Minimal Clean Form */}
+            <form onSubmit={handleSendInvite} className="space-y-4">
+              
+              {/* Invitee Email Input */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-1.5">
+                  Recipient Email *
+                </label>
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  placeholder="colleague@example.com"
+                  value={inviteeEmail}
+                  onChange={(e) => setInviteeEmail(e.target.value)}
+                  className="w-full form-control-plain text-xs font-medium"
+                />
+              </div>
 
-            {/* Role Selector */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-2">
-                Permission Role *
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                {/* Viewer */}
-                <div
-                  onClick={() => setRole('viewer')}
-                  className={`p-3 rounded-2xl border cursor-pointer transition-all ${
-                    role === 'viewer'
-                      ? 'border-slate-900 dark:border-white bg-slate-900/5 dark:bg-white/5 ring-1 ring-slate-900 dark:ring-white'
-                      : 'border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 hover:bg-slate-50 dark:hover:bg-zinc-800/40'
-                  }`}
-                >
-                  <div className="flex items-center space-x-2 mb-1">
-                    <Eye className="w-4 h-4 text-slate-700 dark:text-zinc-300" />
-                    <span className="text-xs font-bold text-slate-900 dark:text-white">Viewer</span>
+              {/* Role Selector */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-zinc-300 mb-2">
+                  Permission Role *
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  {/* Viewer */}
+                  <div
+                    onClick={() => setRole('viewer')}
+                    className={`p-3 rounded-2xl border cursor-pointer transition-all flex items-center space-x-3 ${
+                      role === 'viewer'
+                        ? 'border-slate-900 dark:border-white bg-slate-900/5 dark:bg-white/5 ring-1 ring-slate-900 dark:ring-white'
+                        : 'border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 hover:bg-slate-50 dark:hover:bg-zinc-800/40'
+                    }`}
+                  >
+                    <Eye className="w-4 h-4 text-slate-700 dark:text-zinc-300 shrink-0" />
+                    <div className="flex-1 min-w-0 text-left">
+                      <span className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">Viewer</span>
+                      <span className="block text-[10px] text-slate-500 dark:text-zinc-400 leading-snug">Read-only access</span>
+                    </div>
                   </div>
-                  <p className="text-[10px] text-slate-500 dark:text-zinc-400 leading-tight">
-                    Read-only access
-                  </p>
-                </div>
 
-                {/* Editor */}
-                <div
-                  onClick={() => setRole('editor')}
-                  className={`p-3 rounded-2xl border cursor-pointer transition-all ${
-                    role === 'editor'
-                      ? 'border-slate-900 dark:border-white bg-slate-900/5 dark:bg-white/5 ring-1 ring-slate-900 dark:ring-white'
-                      : 'border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 hover:bg-slate-50 dark:hover:bg-zinc-800/40'
-                  }`}
-                >
-                  <div className="flex items-center space-x-2 mb-1">
-                    <Edit3 className="w-4 h-4 text-slate-700 dark:text-zinc-300" />
-                    <span className="text-xs font-bold text-slate-900 dark:text-white">Editor</span>
+                  {/* Editor */}
+                  <div
+                    onClick={() => setRole('editor')}
+                    className={`p-3 rounded-2xl border cursor-pointer transition-all flex items-center space-x-3 ${
+                      role === 'editor'
+                        ? 'border-slate-900 dark:border-white bg-slate-900/5 dark:bg-white/5 ring-1 ring-slate-900 dark:ring-white'
+                        : 'border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 hover:bg-slate-50 dark:hover:bg-zinc-800/40'
+                    }`}
+                  >
+                    <Edit3 className="w-4 h-4 text-slate-700 dark:text-zinc-300 shrink-0" />
+                    <div className="flex-1 min-w-0 text-left">
+                      <span className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">Editor</span>
+                      <span className="block text-[10px] text-slate-500 dark:text-zinc-400 leading-snug">Read + Write access</span>
+                    </div>
                   </div>
-                  <p className="text-[10px] text-slate-500 dark:text-zinc-400 leading-tight">
-                    Read + Write access
-                  </p>
                 </div>
               </div>
-            </div>
 
-            {/* Invite Action Button */}
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={loading || !inviteeEmail.trim()}
-                className="btn-primary w-full py-3 text-xs font-bold shadow-md cursor-pointer flex items-center justify-center space-x-2 disabled:opacity-50"
-              >
-                <Send className="w-4 h-4" />
-                <span>{loading ? 'Sending Invite...' : 'Send Invite'}</span>
-              </button>
-            </div>
+              {/* Invite Action Button */}
+              <div className="pt-2">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={loading || !inviteeEmail.trim()}
+                  className="w-full"
+                >
+                  {loading ? 'Sending Invite...' : 'Send Invite'}
+                </Button>
+              </div>
 
-          </form>
+            </form>
+          </div>
 
         </div>
       </div>

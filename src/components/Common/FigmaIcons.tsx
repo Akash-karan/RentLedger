@@ -11,7 +11,11 @@ export interface FigmaIconProps extends React.SVGProps<SVGSVGElement> {
  * Clean 24x24 vector stroke icons with configurable size and stroke width.
  */
 
-export const FigmaBuildingIcon: React.FC<FigmaIconProps> = ({ 
+/**
+ * Figma node 3463-404958: 'building-07' (Properties icon)
+ * Exact icon from Figma design system.
+ */
+export const FigmaPropertiesIcon: React.FC<FigmaIconProps> = ({ 
   size = 24, 
   strokeWidth = 2, 
   className = '', 
@@ -29,11 +33,47 @@ export const FigmaBuildingIcon: React.FC<FigmaIconProps> = ({
     className={className} 
     {...props}
   >
-    <rect x="4" y="2" width="16" height="20" rx="2" ry="2" />
-    <path d="M9 22v-4h6v4" />
-    <path d="M8 6h.01M16 6h.01M8 10h.01M16 10h.01M8 14h.01M16 14h.01" />
+    <path d="M2 21h20" />
+    <path d="M4 21V10a2 2 0 0 1 2-2h2" />
+    <path d="M16 8h2a2 2 0 0 1 2 2v11" />
+    <path d="M8 21V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v16" />
+    <path d="M10 7.5h4" />
+    <path d="M10 11.5h4" />
+    <path d="M10 15.5h4" />
   </svg>
 );
+
+/**
+ * Figma node 3463-404949: 'building-04' (Rooms icon)
+ * Exact icon for mentioning rooms in Property Rent Status.
+ */
+export const FigmaRoomsIcon: React.FC<FigmaIconProps> = ({ 
+  size = 24, 
+  strokeWidth = 2, 
+  className = '', 
+  ...props 
+}) => (
+  <svg 
+    width={size} 
+    height={size} 
+    viewBox="0 0 24 24" 
+    fill="none" 
+    stroke="currentColor" 
+    strokeWidth={strokeWidth} 
+    strokeLinecap="round" 
+    strokeLinejoin="round" 
+    className={className} 
+    {...props}
+  >
+    <path d="M3 21h18" />
+    <path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16" />
+    <path d="M9 8h6" />
+    <path d="M9 12h6" />
+    <path d="M9 16h6" />
+  </svg>
+);
+
+export const FigmaBuildingIcon = FigmaPropertiesIcon;
 
 export const FigmaWalletIcon: React.FC<FigmaIconProps> = ({ 
   size = 24, 
