@@ -314,6 +314,8 @@ alter table public.payments        enable row level security;
 alter table public.property_shares enable row level security;
 
 revoke all on public.houses, public.rooms, public.payments, public.property_shares from anon;
+-- Newer projects no longer grant table access to the Data API roles by default; RLS still filters every row.
+grant select, insert, update, delete on public.houses, public.rooms, public.payments, public.property_shares to authenticated;
 
 -- Remove every policy created by earlier versions of the schema.
 drop policy if exists "Users can manage their own houses"        on public.houses;
