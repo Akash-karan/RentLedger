@@ -336,8 +336,9 @@ drop policy if exists houses_select on public.houses;
 drop policy if exists houses_insert on public.houses;
 drop policy if exists houses_update on public.houses;
 drop policy if exists houses_delete on public.houses;
+-- The direct owner check lets INSERT ... RETURNING see the new row, which the helper's snapshot can't yet.
 create policy houses_select on public.houses for select to authenticated
-  using (id in (select public.accessible_house_ids(false)));
+  using (user_id = (select auth.uid()) or id in (select public.accessible_house_ids(false)));
 create policy houses_insert on public.houses for insert to authenticated
   with check (user_id = (select auth.uid()));
 create policy houses_update on public.houses for update to authenticated

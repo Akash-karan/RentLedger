@@ -14,7 +14,7 @@
 // SUPABASE_URL and SUPABASE_ANON_KEY are injected automatically by Supabase.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { SMTPClient } from 'https://deno.land/x/denomailer@1.6.0/mod.ts';
+import nodemailer from 'npm:nodemailer@6.9.16';
 
 const MAX_INVITES_PER_HOUR = 30;
 const FRESH_SHARE_WINDOW_MS = 10 * 60 * 1000;
@@ -149,29 +149,27 @@ Deno.serve(async (req) => {
   );
 
   const fromName = (Deno.env.get('SMTP_FROM_NAME') ?? 'Rento').replace(/["<>\r\n]/g, '');
-  const client = new SMTPClient({
-    connection: {
-      hostname: Deno.env.get('SMTP_HOST') ?? 'smtp.gmail.com',
-      port: 465,
-      tls: true,
-      auth: { username: smtpUser, password: smtpPass },
-    },
+  const transport = nodemailer.createTransport({
+    host: Deno.env.get('SMTP_HOST') ?? 'smtp.gmail.com',
+    port: 465,
+    secure: true,
+    auth: { user: smtpUser, pass: smtpPass },
   });
 
   try {
-    await client.send({
-      from: `${fromName} <${smtpUser}>`,
+    await transport.sendMail({
+      from: { name: fromName, address: smtpUser },
       to: share.shared_with_email,
       replyTo: share.owner_email ?? user.email ?? undefined,
       subject: 'A property was shared with you on Rento',
-      content: text,
+      text,
       html,
     });
   } catch (err) {
     console.error('send-invite-email: SMTP error', err);
     return reply(502, { error: 'The email could not be sent.' });
   } finally {
-    await client.close().catch(() => {});
+    transport.close();
   }
 
   return reply(200, { sent: true });
