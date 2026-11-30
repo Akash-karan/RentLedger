@@ -57,16 +57,13 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Brand Logo */}
           <div 
             onClick={() => setActiveTab(userEmail ? 'dashboard' : 'landing')}
-            className="flex items-center gap-[8px] cursor-pointer group select-none"
+            className="flex items-center gap-[5px] cursor-pointer group select-none"
           >
-            <div className="relative">
-              <img 
-                src="/logo.png?v=2" 
-                alt="Rento Logo" 
-                className="w-9 h-9 object-contain group-hover:scale-105 transition-transform duration-200" 
-              />
-              <div className="absolute inset-0 bg-slate-900/10 dark:bg-white/20 blur-md rounded-full -z-10 group-hover:bg-slate-900/20 dark:group-hover:bg-white/40 transition-colors" />
-            </div>
+            <img 
+              src="/logo.png?v=3" 
+              alt="Rento Logo" 
+              className="w-9 h-9 object-contain transition-transform duration-200 ease-out group-hover:-translate-y-0.5 group-hover:scale-[1.04] drop-shadow-none group-hover:drop-shadow-[0_6px_10px_rgba(0,0,0,0.18)] dark:group-hover:drop-shadow-[0_6px_12px_rgba(0,0,0,0.45)]" 
+            />
             <span className="text-xl font-bold tracking-tight text-slate-900 dark:text-white font-outfit">
               Rento
             </span>

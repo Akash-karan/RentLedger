@@ -49,14 +49,12 @@ export const FloatingHeroObject3D: React.FC<FloatingHeroObject3DProps> = ({
     const maxY = Math.max(16, parentRect.height - objHeight - 16);
     const middleY = Math.max(16, Math.min(maxY, Math.round((parentRect.height - objHeight) / 2) + 80));
 
-    // Keep floats in the side gutters so they never cover the centered hero copy/CTAs.
-    const edgePad = parentRect.width >= 1280 ? 28 : parentRect.width >= 1024 ? 20 : 16;
+    // Sit ~80% from center toward each side → ~10–20% margin from the viewport edges.
+    const sideMargin = Math.round(parentRect.width * 0.15);
 
     if (position === 'left') {
-      if (parentRect.width >= 1280) {
-        posRef.current = { x: edgePad, y: middleY };
-      } else if (parentRect.width >= 1024) {
-        posRef.current = { x: edgePad, y: middleY };
+      if (parentRect.width >= 1024) {
+        posRef.current = { x: sideMargin, y: middleY };
       } else {
         posRef.current = {
           x: Math.max(8, (parentRect.width - objWidth) / 2),
@@ -64,14 +62,9 @@ export const FloatingHeroObject3D: React.FC<FloatingHeroObject3DProps> = ({
         };
       }
     } else {
-      if (parentRect.width >= 1024) {
+      if (parentRect.width >= 768) {
         posRef.current = {
-          x: Math.max(edgePad, parentRect.width - objWidth - edgePad),
-          y: middleY,
-        };
-      } else if (parentRect.width >= 768) {
-        posRef.current = {
-          x: Math.max(edgePad, parentRect.width - objWidth - edgePad),
+          x: Math.max(sideMargin, parentRect.width - objWidth - sideMargin),
           y: middleY,
         };
       } else {
