@@ -196,7 +196,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
           imageSrc="/assets/hero section image.png"
           altText="3D Smart Rent Mobile App Platform"
           floatPhase={2.1}
-          className="hidden md:block"
+          className="hidden xl:block"
         />
 
         {/* Interactive Floating 3D Property Diorama (Right Side) */}
@@ -206,14 +206,15 @@ export const LandingView: React.FC<LandingViewProps> = ({
           imageSrc="/hero-3d-property-cutout.png?v=v3-perfect"
           altText="3D Smart Rent Property Element"
           floatPhase={0}
+          className="hidden lg:block"
         />
 
-        <section className="relative z-10 pt-10 sm:pt-14 pb-8 sm:pb-12 max-w-6xl mx-auto px-4 sm:px-6 text-center flex flex-col items-center min-h-[560px]">
+        <section className="relative z-10 pt-10 sm:pt-14 pb-8 sm:pb-12 max-w-6xl mx-auto px-4 sm:px-6 lg:px-44 xl:px-52 text-center flex flex-col items-center min-h-[560px]">
         
         {/* Top Product Badge */}
-        <div className="pill-badge mb-5">
+        <div className="pill-badge mb-5 whitespace-nowrap">
           <span>✦</span>
-          <span>RENTO CORE v2.4 • SMART PROPERTY PLATFORM</span>
+          <span>RENTO CORE · SMART RENT PLATFORM</span>
         </div>
 
         {/* Shortened, Punchy Hero Headline (No dot next to Rento) */}

@@ -49,39 +49,32 @@ export const FloatingHeroObject3D: React.FC<FloatingHeroObject3DProps> = ({
     const maxY = Math.max(16, parentRect.height - objHeight - 16);
     const middleY = Math.max(16, Math.min(maxY, Math.round((parentRect.height - objHeight) / 2) + 80));
 
+    // Keep floats in the side gutters so they never cover the centered hero copy/CTAs.
+    const edgePad = parentRect.width >= 1280 ? 28 : parentRect.width >= 1024 ? 20 : 16;
+
     if (position === 'left') {
-      // Desktop: left side of the hero section (shifted +25px toward center content)
-      if (parentRect.width >= 1024) {
-        posRef.current = {
-          x: 61,
-          y: middleY,
-        };
-      } else if (parentRect.width >= 768) {
-        posRef.current = {
-          x: 45,
-          y: middleY,
-        };
+      if (parentRect.width >= 1280) {
+        posRef.current = { x: edgePad, y: middleY };
+      } else if (parentRect.width >= 1024) {
+        posRef.current = { x: edgePad, y: middleY };
       } else {
-        // Mobile / smaller screens
         posRef.current = {
           x: Math.max(8, (parentRect.width - objWidth) / 2),
           y: middleY,
         };
       }
     } else {
-      // Desktop: right side of the hero section (shifted 25px inward toward center content)
       if (parentRect.width >= 1024) {
         posRef.current = {
-          x: Math.max(16, parentRect.width - objWidth - 61),
+          x: Math.max(edgePad, parentRect.width - objWidth - edgePad),
           y: middleY,
         };
-      } else if (parentRect.width >= 640) {
+      } else if (parentRect.width >= 768) {
         posRef.current = {
-          x: Math.max(16, parentRect.width - objWidth - 45),
+          x: Math.max(edgePad, parentRect.width - objWidth - edgePad),
           y: middleY,
         };
       } else {
-        // Mobile: centered horizontally
         posRef.current = {
           x: Math.max(8, (parentRect.width - objWidth) / 2),
           y: middleY,
@@ -348,7 +341,7 @@ export const FloatingHeroObject3D: React.FC<FloatingHeroObject3DProps> = ({
     <div 
       ref={containerRef}
       onPointerDown={handlePointerDown}
-      className={`absolute top-0 left-0 z-30 select-none touch-none w-[168px] sm:w-[192px] lg:w-[212px] max-w-[85vw] ${
+      className={`absolute top-0 left-0 z-[1] select-none touch-none w-[148px] lg:w-[168px] xl:w-[200px] max-w-[22vw] ${
         isDragging ? 'cursor-grabbing' : 'cursor-grab'
       } ${className}`}
       style={{
