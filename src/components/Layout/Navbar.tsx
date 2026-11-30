@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { 
   LayoutDashboard, 
   Building2, 
@@ -7,12 +7,10 @@ import {
   Settings, 
   Moon, 
   Sun,
-  ArrowRight
+  Menu,
+  X,
 } from 'lucide-react';
 import { CurrencySymbol } from '../../types';
-import { Button } from '../Common/Button';
-
-import { FigmaPropertiesIcon } from '../Common/FigmaIcons';
 
 interface NavbarProps {
   activeTab: string;
@@ -33,9 +31,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   isDarkMode,
   setIsDarkMode,
   userEmail,
-  onOpenAuth,
 }) => {
   const isLandingMode = activeTab === 'landing' || !userEmail;
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -45,12 +44,56 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
+  // Close hamburger when switching to landing / signing out, or on desktop resize
+  useEffect(() => {
+    if (isLandingMode) setIsMobileMenuOpen(false);
+  }, [isLandingMode]);
+
+  useEffect(() => {
+    const onResize = () => {
+      if (window.matchMedia('(min-width: 768px)').matches) {
+        setIsMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node;
+      if (menuRef.current && !menuRef.current.contains(target)) {
+        setIsMobileMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsMobileMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isMobileMenuOpen]);
+
+  const goToTab = (tabId: string) => {
+    setActiveTab(tabId);
+    setIsMobileMenuOpen(false);
+  };
+
   return (
-    <header className={`sticky top-0 z-40 w-full transition-all duration-300 ${
+    <header
+      ref={menuRef}
+      className={`sticky top-0 z-40 w-full transition-all duration-300 ${
       isLandingMode 
         ? 'border-b border-slate-200/80 dark:border-white/[0.08] bg-white/80 dark:bg-black/80 backdrop-blur-xl' 
         : 'border-b border-slate-200 dark:border-zinc-800/80 bg-white/80 dark:bg-[#0a0a0a]/90 backdrop-blur-md'
-    }`}>
+    }`}
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           
@@ -78,6 +121,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 return (
                   <button
                     key={item.id}
+                    type="button"
                     onClick={() => setActiveTab(item.id)}
                     className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all duration-150 cursor-pointer ${
                       isActive
@@ -94,7 +138,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
 
           {/* Actions & Tools */}
-          <div className="flex items-center space-x-3">
+          <div className="flex items-center space-x-2 sm:space-x-3">
             
             {/* Dark/Light Mode Toggle */}
             <button
@@ -108,31 +152,50 @@ export const Navbar: React.FC<NavbarProps> = ({
               {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-600" />}
             </button>
 
+            {/* Mobile hamburger — authenticated app only */}
+            {!isLandingMode && (
+              <button
+                type="button"
+                onClick={() => setIsMobileMenuOpen((open) => !open)}
+                className="md:hidden h-9 w-9 inline-flex items-center justify-center rounded-xl text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-900 transition-colors border border-slate-200 dark:border-zinc-800 cursor-pointer"
+                aria-label={isMobileMenuOpen ? 'Close menu' : 'Open menu'}
+                aria-expanded={isMobileMenuOpen}
+                aria-controls="mobile-nav-menu"
+              >
+                {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              </button>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Mobile Bottom Navigation Bar (Only for Authenticated Users) */}
-      {!isLandingMode && (
-        <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/90 dark:bg-[#0a0a0a]/95 backdrop-blur-lg border-t border-slate-200 dark:border-zinc-800 px-2 py-2 flex justify-around items-center">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center py-1 px-3 rounded-lg text-xs font-medium transition-colors ${
-                  isActive
-                    ? 'text-slate-900 dark:text-zinc-100 font-bold'
-                    : 'text-slate-500 dark:text-zinc-500 hover:text-slate-800 dark:hover:text-zinc-300'
-                }`}
-              >
-                <Icon className="w-5 h-5 mb-0.5" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+      {/* Mobile dropdown — closed by default; full-width under header */}
+      {!isLandingMode && isMobileMenuOpen && (
+        <div
+          id="mobile-nav-menu"
+          className="md:hidden border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0a0a0a] px-4 py-3 shadow-lg animate-fadeIn"
+        >
+          <nav className="flex flex-col gap-1 max-w-7xl mx-auto">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => goToTab(item.id)}
+                  className={`flex items-center gap-3 w-full px-3.5 py-3 rounded-xl text-sm font-medium transition-colors cursor-pointer text-left ${
+                    isActive
+                      ? 'bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-950 font-bold'
+                      : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-900'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
         </div>
       )}
     </header>
