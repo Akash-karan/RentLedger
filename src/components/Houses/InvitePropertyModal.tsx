@@ -51,18 +51,14 @@ export const InvitePropertyModal: React.FC<InvitePropertyModalProps> = ({
 
       let message: string;
       if (result.emailSent) {
-        message = result.created
-          ? `Invite emailed to ${email}. Access is ready once they sign in.`
-          : `${email} already has access — invite email sent again.`;
+        message = `Invitation sent to ${email}`;
         toast.show(message);
-      } else if (result.created) {
-        message = `Access granted to ${email}, but the invite email failed${result.emailError ? `: ${result.emailError}` : '.'}`;
-        toast.show(message, 'error', 8000);
+      } else if (result.emailError) {
+        message = 'Invitation failed to send';
+        toast.show(message, 'error', 6000);
       } else {
-        message = result.emailError
-          ? `${email} already has access, but the invite email failed: ${result.emailError}`
-          : `${email} already has access. Role set to ${role}.`;
-        toast.show(message, result.emailError ? 'error' : 'info', 8000);
+        message = `Access updated for ${email}`;
+        toast.show(message, 'info');
       }
       onSuccess(message);
       onClose();
