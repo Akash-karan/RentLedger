@@ -9,7 +9,7 @@ import { AuthModal } from './components/Auth/AuthModal';
 import { OnboardingModal } from './components/Auth/OnboardingModal';
 import { ResetPasswordModal } from './components/Auth/ResetPasswordModal';
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
-import { House, Payment, CurrencySymbol } from './types';
+import { House, Payment, CurrencySymbol, getUserDisplayName, isActivePayment } from './types';
 import { storageService } from './services/storageService';
 import { supabaseService } from './services/supabaseService';
 import { supabase, isSupabaseConfigured, initialAuthUrlError } from './services/supabaseClient';
@@ -191,7 +191,11 @@ export function App() {
     storageService.setCurrency(c, userEmail);
   };
 
-  const summaryMetrics = useMemo(() => analyticsService.getSummaryMetrics(houses, payments), [houses, payments]);
+  const activePayments = useMemo(() => payments.filter(isActivePayment), [payments]);
+  const summaryMetrics = useMemo(
+    () => analyticsService.getSummaryMetrics(houses, activePayments),
+    [houses, activePayments],
+  );
 
   // ---- Persistence helpers ----
 
@@ -274,11 +278,19 @@ export function App() {
   const handleSavePayment = async (paymentData: Omit<Payment, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
     const now = new Date().toISOString();
     const existing = paymentData.id ? payments.find((p) => p.id === paymentData.id) : undefined;
+    const actorName = getUserDisplayName(user);
     const payment: Payment = {
       ...paymentData,
       id: existing?.id || crypto.randomUUID(),
       createdAt: existing?.createdAt || now,
       updatedAt: now,
+      createdBy: existing?.createdBy || userId,
+      createdByName: existing?.createdByName || actorName,
+      createdByEmail: existing?.createdByEmail || userEmail || undefined,
+      deletedAt: existing?.deletedAt,
+      deletedBy: existing?.deletedBy,
+      deletedByName: existing?.deletedByName,
+      deletedByEmail: existing?.deletedByEmail,
     } as Payment;
     const next = existing ? payments.map((p) => (p.id === payment.id ? payment : p)) : [payment, ...payments];
     setPayments(next);
@@ -297,7 +309,19 @@ export function App() {
   };
 
   const handleDeletePayment = async (paymentId: string) => {
-    const next = payments.filter((p) => p.id !== paymentId);
+    const target = payments.find((p) => p.id === paymentId);
+    if (!target || target.deletedAt) return;
+
+    const actorName = getUserDisplayName(user);
+    const tombstone: Payment = {
+      ...target,
+      deletedAt: new Date().toISOString(),
+      deletedBy: userId,
+      deletedByName: actorName,
+      deletedByEmail: userEmail || undefined,
+      updatedAt: new Date().toISOString(),
+    };
+    const next = payments.map((p) => (p.id === paymentId ? tombstone : p));
     setPayments(next);
 
     if (!cloud) {
@@ -306,7 +330,12 @@ export function App() {
       return;
     }
     try {
-      await supabaseService.deletePayment(paymentId);
+      const saved = await supabaseService.softDeletePayment(paymentId, {
+        id: userId,
+        name: actorName,
+        email: userEmail,
+      });
+      setPayments((prev) => prev.map((p) => (p.id === paymentId ? saved : p)));
       toast.show('Payment deleted');
     } catch (err) {
       handleWriteError(err, 'Could not delete the payment.');
@@ -368,12 +397,16 @@ export function App() {
   };
 
   const handleEditPaymentFromHistory = (payment: Payment) => {
+    if (payment.deletedAt) {
+      toast.show('Deleted records cannot be edited.', 'info');
+      return;
+    }
     setEditingPayment(payment);
     setIsRecordPaymentOpen(true);
   };
 
   const handleExportCSV = () => {
-    const url = URL.createObjectURL(new Blob([storageService.exportCSV(houses, payments)], { type: 'text/csv' }));
+    const url = URL.createObjectURL(new Blob([storageService.exportCSV(houses, activePayments)], { type: 'text/csv' }));
     const a = document.createElement('a');
     a.href = url;
     a.download = `Rento_Ledger_${new Date().toISOString().substring(0, 10)}.csv`;
@@ -438,7 +471,7 @@ export function App() {
                   {activeTab === 'dashboard' && (
                     <DashboardView
                       houses={houses}
-                      payments={payments}
+                      payments={activePayments}
                       summary={summaryMetrics}
                       currency={currency}
                       onOpenRecordPayment={handleOpenRecordPayment}
@@ -486,7 +519,7 @@ export function App() {
                   {activeTab === 'analytics' && (
                     <AnalyticsView
                       houses={houses}
-                      payments={payments}
+                      payments={activePayments}
                       currency={currency}
                     />
                   )}
@@ -495,7 +528,7 @@ export function App() {
                     <SettingsView
                       user={user}
                       houses={houses}
-                      payments={payments}
+                      payments={activePayments}
                       currency={currency}
                       onOpenAuth={() => setIsAuthOpen(true)}
                       onSignOut={handleSignOut}
@@ -514,7 +547,7 @@ export function App() {
         isOpen={isRecordPaymentOpen}
         onClose={() => setIsRecordPaymentOpen(false)}
         houses={houses}
-        payments={payments}
+        payments={activePayments}
         currency={currency}
         initialHouseId={preselectedHouseId}
         initialPayment={editingPayment}

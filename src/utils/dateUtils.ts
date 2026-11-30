@@ -51,6 +51,49 @@ export const formatReadableDate = (dateInput?: string | Date | number | null): s
 };
 
 /**
+ * Full calendar date for history / audit: "13 November 2026"
+ */
+export const formatFullDate = (dateInput?: string | Date | number | null): string => {
+  if (!dateInput && dateInput !== 0) return '';
+  let dateObj: Date;
+
+  if (typeof dateInput === 'number') {
+    const now = new Date();
+    dateObj = new Date(now.getFullYear(), now.getMonth(), dateInput);
+  } else if (typeof dateInput === 'string') {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateInput)) {
+      const [y, m, d] = dateInput.split('-').map(Number);
+      dateObj = new Date(y, m - 1, d);
+    } else {
+      dateObj = new Date(dateInput);
+    }
+  } else {
+    dateObj = dateInput;
+  }
+
+  if (isNaN(dateObj.getTime())) return String(dateInput);
+
+  const day = dateObj.getDate();
+  const monthFull = dateObj.toLocaleString('en-IN', { month: 'long' });
+  const year = dateObj.getFullYear();
+  return `${day} ${monthFull} ${year}`;
+};
+
+/**
+ * Clock time for history / audit: "10:45 AM"
+ */
+export const formatReadableTime = (dateInput?: string | Date | null): string => {
+  if (!dateInput) return '';
+  const dateObj = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+  if (isNaN(dateObj.getTime())) return '';
+  return dateObj.toLocaleString('en-IN', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+};
+
+/**
  * Formats a property's due day of the month into a clean, human-readable string.
  * Example: dueDay = 5 => "Due Date: 5th August"
  */

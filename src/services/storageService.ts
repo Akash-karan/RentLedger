@@ -150,15 +150,32 @@ export const storageService = {
 
   exportCSV(houses: House[], payments: Payment[]): string {
     const houseMap = new Map(houses.map((h) => [h.id, h.name]));
-    const headers = ['Payment ID', 'Property Name', 'Room', 'Amount', 'Payment Date', 'Payment Mode', 'Status', 'Notes'];
+    const headers = [
+      'Payment ID',
+      'Property Name',
+      'Room',
+      'Amount',
+      'Payment Date',
+      'Payment Mode',
+      'Status',
+      'Entered By',
+      'Entered At',
+      'Deleted At',
+      'Deleted By',
+      'Notes',
+    ];
     const rows = payments.map((p) => [
       csvCell(p.id),
       csvCell(houseMap.get(p.houseId) || 'Unknown Property'),
       csvCell(p.room || ''),
-      p.amount,
+      p.deletedAt ? 0 : p.amount,
       csvCell(p.paymentDate),
       csvCell(p.paymentMode || ''),
-      csvCell(p.status),
+      csvCell(p.deletedAt ? 'Deleted' : p.status),
+      csvCell(p.createdByName || p.createdByEmail || ''),
+      csvCell(p.createdAt || ''),
+      csvCell(p.deletedAt || ''),
+      csvCell(p.deletedByName || p.deletedByEmail || ''),
       csvCell(p.notes || ''),
     ]);
     return [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');

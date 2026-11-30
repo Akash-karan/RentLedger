@@ -70,6 +70,13 @@ const mapPayment = (p: any): Payment => ({
   notes: p.notes || undefined,
   createdAt: p.created_at,
   updatedAt: p.updated_at,
+  createdBy: p.created_by || undefined,
+  createdByName: p.created_by_name || undefined,
+  createdByEmail: p.created_by_email || undefined,
+  deletedAt: p.deleted_at || undefined,
+  deletedBy: p.deleted_by || undefined,
+  deletedByName: p.deleted_by_name || undefined,
+  deletedByEmail: p.deleted_by_email || undefined,
 });
 
 const houseRow = (house: House) => ({
@@ -82,7 +89,7 @@ const houseRow = (house: House) => ({
     : house.rooms) || [],
 });
 
-const paymentRow = (payment: Payment) => ({
+const paymentRowCore = (payment: Payment) => ({
   id: payment.id,
   house_id: payment.houseId,
   room_name: payment.room || null,
@@ -92,6 +99,24 @@ const paymentRow = (payment: Payment) => ({
   status: payment.status,
   notes: payment.notes || null,
 });
+
+const paymentRow = (payment: Payment) => ({
+  ...paymentRowCore(payment),
+  created_by: payment.createdBy || null,
+  created_by_name: payment.createdByName || null,
+  created_by_email: payment.createdByEmail || null,
+  deleted_at: payment.deletedAt || null,
+  deleted_by: payment.deletedBy || null,
+  deleted_by_name: payment.deletedByName || null,
+  deleted_by_email: payment.deletedByEmail || null,
+});
+
+const isMissingAuditColumn = (error: { message?: string; code?: string } | null | undefined): boolean =>
+  Boolean(
+    error &&
+      (error.code === '42703' ||
+        /created_by|deleted_at|deleted_by|column .* does not exist/i.test(error.message || '')),
+  );
 
 async function fetchAllPayments(): Promise<Payment[]> {
   const all: Payment[] = [];
@@ -258,11 +283,42 @@ export const supabaseService = {
   },
 
   async savePayment(payment: Payment): Promise<void> {
-    const { data, error } = await supabase.from('payments').upsert(paymentRow(payment), { onConflict: 'id' }).select('id');
+    let { data, error } = await supabase.from('payments').upsert(paymentRow(payment), { onConflict: 'id' }).select('id');
+    if (error && isMissingAuditColumn(error)) {
+      ({ data, error } = await supabase.from('payments').upsert(paymentRowCore(payment), { onConflict: 'id' }).select('id'));
+    }
     if (error) throw friendlyError(error, 'Could not save the payment.');
     if (!data || data.length === 0) throw new DataError("You don't have permission to record payments here.");
   },
 
+  async softDeletePayment(
+    paymentId: string,
+    actor: { id?: string; name?: string; email?: string },
+  ): Promise<Payment> {
+    const deletedAt = new Date().toISOString();
+    const { data, error } = await supabase
+      .from('payments')
+      .update({
+        deleted_at: deletedAt,
+        deleted_by: actor.id || null,
+        deleted_by_name: actor.name || null,
+        deleted_by_email: actor.email || null,
+      })
+      .eq('id', paymentId)
+      .is('deleted_at', null)
+      .select('*')
+      .maybeSingle();
+    if (error && isMissingAuditColumn(error)) {
+      throw new DataError(
+        'Audit trail is not enabled on the database yet. Run supabase/migrations/20261130_payment_audit_trail.sql in the Supabase SQL Editor, then try again.',
+      );
+    }
+    if (error) throw friendlyError(error, 'Could not delete the payment.');
+    if (!data) throw new DataError("You don't have permission to delete this payment.");
+    return mapPayment(data);
+  },
+
+  /** @deprecated Prefer softDeletePayment — hard delete removes the audit trail. */
   async deletePayment(paymentId: string): Promise<void> {
     const { data, error } = await supabase.from('payments').delete().eq('id', paymentId).select('id');
     if (error) throw friendlyError(error, 'Could not delete the payment.');

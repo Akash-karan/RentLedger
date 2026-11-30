@@ -8,9 +8,9 @@ import {
 } from 'lucide-react';
 import type { ColInfo } from 'xlsx';
 import { toast } from '../Common/Toast';
-import { House, Payment, CurrencySymbol } from '../../types';
+import { House, Payment, CurrencySymbol, getUserDisplayName, isActivePayment } from '../../types';
 import { currencyService } from '../../services/currencyService';
-import { formatReadableDate } from '../../utils/dateUtils';
+import { formatFullDate, formatReadableTime } from '../../utils/dateUtils';
 import { ModalPortal } from '../Common/ModalPortal';
 import { CustomSelect } from '../Common/CustomSelect';
 import { Button } from '../Common/Button';
@@ -24,13 +24,27 @@ interface PaymentHistoryProps {
   onExportCSV: () => void;
 }
 
+const actorLabel = (name?: string, email?: string): string => {
+  if (name && name.trim()) return name.trim();
+  if (email) return getUserDisplayName(email);
+  return 'Unknown user';
+};
+
+const deletionMessage = (p: Payment): string => {
+  const who = actorLabel(p.deletedByName, p.deletedByEmail);
+  const when = p.deletedAt ? new Date(p.deletedAt) : null;
+  if (!when || isNaN(when.getTime())) {
+    return `This entry was deleted by ${who}.`;
+  }
+  return `This entry was deleted by ${who} on ${formatFullDate(when)} at ${formatReadableTime(when)}.`;
+};
+
 export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
   payments,
   houses,
   currency,
   onEditPayment,
   onDeletePayment,
-  onExportCSV,
 }) => {
   const [selectedHouseId, setSelectedHouseId] = useState<string>('all');
   const [selectedPeriod, setSelectedPeriod] = useState<string>('all');
@@ -56,7 +70,6 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
     setSortBy('date-desc');
   };
 
-  // Unified filter — Advance behaves identically to Paid / Partial
   const filteredPayments = useMemo(() => {
     return payments.filter(p => {
       if (selectedHouseId !== 'all' && p.houseId !== selectedHouseId) return false;
@@ -85,8 +98,12 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
 
       return true;
     }).sort((a, b) => {
-      if (sortBy === 'date-desc') return b.paymentDate.localeCompare(a.paymentDate);
-      if (sortBy === 'date-asc') return a.paymentDate.localeCompare(b.paymentDate);
+      if (sortBy === 'date-desc' || sortBy === 'date-asc') {
+        const aKey = `${a.paymentDate}T${a.createdAt || ''}`;
+        const bKey = `${b.paymentDate}T${b.createdAt || ''}`;
+        const cmp = bKey.localeCompare(aKey);
+        return sortBy === 'date-desc' ? cmp : -cmp;
+      }
       if (sortBy === 'amount-desc') return b.amount - a.amount;
       if (sortBy === 'amount-asc') return a.amount - b.amount;
       return 0;
@@ -94,11 +111,10 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
   }, [payments, selectedHouseId, selectedPeriod, selectedMode, selectedStatus, sortBy]);
 
   const totalFilteredAmount = useMemo(
-    () => filteredPayments.reduce((s, p) => s + p.amount, 0),
+    () => filteredPayments.filter(isActivePayment).reduce((s, p) => s + p.amount, 0),
     [filteredPayments]
   );
 
-  // Auto-fit column widths helper
   const autoFitCols = (data: (string | number)[][]): ColInfo[] => {
     if (data.length === 0) return [];
     return Array.from({ length: data[0].length }, (_, ci) => {
@@ -119,24 +135,27 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
       return;
     }
     const headers = [
-      'Date', 'Property Name', 'Room / Portion', 'Tenant Name',
-      `Amount (${currency})`, 'Payment Mode', 'Status', 'Notes',
+      'Date', 'Time', 'Property Name', 'Room / Portion', 'Tenant Name',
+      `Amount (${currency})`, 'Payment Mode', 'Status', 'Entered By', 'Notes', 'Deleted',
     ];
     const dataRows = filteredPayments.map(p => {
       const house = houseMap.get(p.houseId);
       const roomDetail = house?.roomsDetails?.find(r => r.name === p.room);
       const tenantName = roomDetail?.tenantName || house?.tenantName || 'Vacant';
-      // A leading = + - @ would be evaluated as a formula when the sheet is opened.
       const safe = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+      const entryAt = p.createdAt || p.paymentDate;
       return [
-        formatReadableDate(p.paymentDate),
+        formatFullDate(p.paymentDate),
+        formatReadableTime(entryAt) || '—',
         safe(house?.name || 'Unknown Property'),
         safe(p.room || 'N/A'),
         safe(tenantName),
-        p.amount,
+        p.deletedAt ? 0 : p.amount,
         safe(p.paymentMode || ''),
-        p.status || '',
-        safe(p.notes || ''),
+        p.deletedAt ? 'Deleted' : (p.status || ''),
+        safe(actorLabel(p.createdByName, p.createdByEmail)),
+        safe(p.deletedAt ? deletionMessage(p) : (p.notes || '')),
+        p.deletedAt ? 'Yes' : 'No',
       ];
     });
     const allRows = [headers, ...dataRows];
@@ -150,14 +169,13 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
   return (
     <div className="space-y-6 pb-12 animate-fadeIn">
 
-      {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-outfit text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Payment History
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
-            View, search, and manage all rent records, with easy reporting and record-keeping built in.
+            Shared activity log across owners and co-hosts — who entered or deleted each record, and when.
           </p>
         </div>
         <Button variant="primary" icon={Download} onClick={handleExportXLSX}>
@@ -165,7 +183,6 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
         </Button>
       </div>
 
-      {/* Filters Bar */}
       <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-zinc-800/80 rounded-2xl p-4 shadow-sm">
         <div className="flex items-center justify-between mb-3">
           <span className="text-xs font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider">Filters</span>
@@ -236,7 +253,6 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
         </div>
       </div>
 
-      {/* Summary Counter Bar */}
       <div className="flex items-center justify-between px-1 py-1">
         <div className="flex items-baseline space-x-2">
           <span className="font-outfit text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
@@ -256,7 +272,6 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
         </div>
       </div>
 
-      {/* Ledger Table */}
       <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden shadow-sm">
         {filteredPayments.length === 0 ? (
           <div className="p-12 text-center flex flex-col items-center justify-center">
@@ -271,11 +286,12 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 dark:bg-zinc-900/70 text-slate-500 dark:text-zinc-400 text-xs uppercase font-bold border-b border-slate-100 dark:border-zinc-800">
                 <tr>
-                  <th className="px-4 py-3.5">Date</th>
+                  <th className="px-4 py-3.5">Date &amp; Time</th>
                   <th className="px-4 py-3.5">Property &amp; Tenant</th>
                   <th className="px-4 py-3.5">Amount</th>
                   <th className="px-4 py-3.5">Mode</th>
                   <th className="px-4 py-3.5">Status</th>
+                  <th className="px-4 py-3.5">Entered By</th>
                   <th className="px-4 py-3.5">Notes</th>
                   <th className="px-4 py-3.5 text-right">Actions</th>
                 </tr>
@@ -285,44 +301,102 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
                   const house = houseMap.get(p.houseId);
                   const roomDetail = house?.roomsDetails?.find(r => r.name === p.room);
                   const tenantName = roomDetail?.tenantName || house?.tenantName || 'Vacant';
+                  const isDeleted = Boolean(p.deletedAt);
+                  const enteredBy = actorLabel(p.createdByName, p.createdByEmail);
+                  const entryAt = p.createdAt || p.paymentDate;
 
                   return (
-                    <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-zinc-900/40 transition-colors">
-                      <td className="px-4 py-3.5 whitespace-nowrap font-sans text-xs text-slate-700 dark:text-zinc-300 font-semibold">
-                        {formatReadableDate(p.paymentDate)}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="font-bold text-slate-900 dark:text-white">
-                          {house ? house.name : 'Unknown Property'}
+                    <tr
+                      key={p.id}
+                      className={`transition-colors ${
+                        isDeleted
+                          ? 'bg-slate-50/90 dark:bg-zinc-900/50'
+                          : 'hover:bg-slate-50/80 dark:hover:bg-zinc-900/40'
+                      }`}
+                    >
+                      <td className="px-4 py-3.5 whitespace-nowrap font-sans text-xs text-slate-700 dark:text-zinc-300 font-semibold align-top">
+                        <div className={isDeleted ? 'opacity-50 line-through' : ''}>
+                          <div>{formatFullDate(p.paymentDate)}</div>
+                          <div className="text-slate-400 dark:text-zinc-500 font-medium mt-0.5">
+                            {formatReadableTime(entryAt) || '—'}
+                          </div>
                         </div>
-                        <div className="text-xs text-slate-400 dark:text-zinc-500 font-medium">
-                          {tenantName}{p.room ? ` • ${p.room}` : ''}
+                      </td>
+                      <td className="px-4 py-3.5 align-top">
+                        {isDeleted ? (
+                          <div className="space-y-1.5 max-w-xs">
+                            <span className="inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200/70 dark:border-rose-900/50">
+                              Deleted
+                            </span>
+                            <p className="text-xs text-slate-600 dark:text-zinc-300 font-medium leading-relaxed">
+                              {deletionMessage(p)}
+                            </p>
+                            <p className="text-[11px] text-slate-400 dark:text-zinc-500">
+                              Originally: {house ? house.name : 'Unknown Property'}
+                              {p.room ? ` • ${p.room}` : ''}
+                              {tenantName ? ` • ${tenantName}` : ''}
+                            </p>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="font-bold text-slate-900 dark:text-white">
+                              {house ? house.name : 'Unknown Property'}
+                            </div>
+                            <div className="text-xs text-slate-400 dark:text-zinc-500 font-medium">
+                              {tenantName}{p.room ? ` • ${p.room}` : ''}
+                            </div>
+                          </>
+                        )}
+                      </td>
+                      <td className={`px-4 py-3.5 whitespace-nowrap font-outfit font-extrabold align-top ${
+                        isDeleted
+                          ? 'text-slate-400 dark:text-zinc-600 line-through'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}>
+                        {isDeleted ? '—' : currencyService.formatCurrency(p.amount, currency)}
+                      </td>
+                      <td className="px-4 py-3.5 whitespace-nowrap align-top">
+                        {isDeleted ? (
+                          <span className="text-xs text-slate-400 dark:text-zinc-600">—</span>
+                        ) : (
+                          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 text-xs font-semibold border border-slate-200/50 dark:border-zinc-800">
+                            {p.paymentMode}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 whitespace-nowrap align-top">
+                        {isDeleted ? (
+                          <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50">
+                            Deleted
+                          </span>
+                        ) : (
+                          <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                            p.status === 'Paid'
+                              ? 'bg-slate-200 dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700'
+                              : p.status === 'Advance'
+                              ? 'bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800'
+                              : 'bg-slate-100 dark:bg-zinc-900 text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800'
+                          }`}>
+                            {p.status}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 align-top whitespace-nowrap">
+                        <div className={`text-xs font-semibold ${isDeleted ? 'text-slate-400 dark:text-zinc-500' : 'text-slate-800 dark:text-zinc-200'}`}>
+                          {enteredBy}
+                        </div>
+                        <div className="text-[11px] text-slate-400 dark:text-zinc-500 font-medium mt-0.5">
+                          {formatFullDate(entryAt)}
+                          {formatReadableTime(entryAt) ? ` · ${formatReadableTime(entryAt)}` : ''}
                         </div>
                       </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap font-outfit font-extrabold text-emerald-600 dark:text-emerald-400">
-                        {currencyService.formatCurrency(p.amount, currency)}
+                      <td className="px-4 py-3.5 text-xs text-slate-500 dark:text-zinc-400 max-w-xs truncate font-medium align-top">
+                        {isDeleted ? '—' : (p.notes || '---')}
                       </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 text-xs font-semibold border border-slate-200/50 dark:border-zinc-800">
-                          {p.paymentMode}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                          p.status === 'Paid'
-                            ? 'bg-slate-200 dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700'
-                            : p.status === 'Advance'
-                            ? 'bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800'
-                            : 'bg-slate-100 dark:bg-zinc-900 text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800'
-                        }`}>
-                          {p.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-slate-500 dark:text-zinc-400 max-w-xs truncate font-medium">
-                        {p.notes || '---'}
-                      </td>
-                      <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                        {house?.userRole === 'viewer' ? (
+                      <td className="px-4 py-3.5 text-right whitespace-nowrap align-top">
+                        {isDeleted ? (
+                          <span className="text-[10px] font-bold uppercase text-slate-400 dark:text-zinc-500">Removed</span>
+                        ) : house?.userRole === 'viewer' ? (
                           <span className="text-[10px] font-bold uppercase text-slate-400 dark:text-zinc-500">View only</span>
                         ) : (
                           <div className="flex items-center justify-end space-x-1">
@@ -352,7 +426,6 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
         )}
       </div>
 
-      {/* Delete Confirmation Modal */}
       {deleteConfirmId && (
         <ModalPortal>
           <div className="modal-overlay">
@@ -362,7 +435,7 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white">Delete Transaction?</h3>
               </div>
               <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
-                Are you sure you want to delete this payment transaction? This will adjust your overall revenue and monthly analytics metrics.
+                This removes the amount from revenue totals, but keeps a deletion record in History so co-hosts can see who deleted it and when.
               </p>
               <div className="flex justify-end space-x-3 pt-2">
                 <button

@@ -107,7 +107,19 @@ export interface Payment {
   notes?: string;
   createdAt: string;
   updatedAt: string;
+  /** Actor who recorded the payment (shared audit trail). */
+  createdBy?: string;
+  createdByName?: string;
+  createdByEmail?: string;
+  /** Soft-delete tombstone — row stays visible in History. */
+  deletedAt?: string;
+  deletedBy?: string;
+  deletedByName?: string;
+  deletedByEmail?: string;
 }
+
+/** Active ledger rows (exclude soft-deleted tombstones from totals/analytics). */
+export const isActivePayment = (p: Payment): boolean => !p.deletedAt;
 
 export type DateRangePreset = 
   | 'this_month'
