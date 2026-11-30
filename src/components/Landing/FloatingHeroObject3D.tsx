@@ -224,12 +224,15 @@ export const FloatingHeroObject3D: React.FC<FloatingHeroObject3DProps> = ({
       const scale = isDraggingRef.current ? 1.05 : 1.0;
       element.style.transform = `perspective(1000px) translate3d(${floatOffsetX}px, ${floatOffsetY}px, ${isDraggingRef.current ? 25 : 0}px) rotateX(${tiltRef.current.rx}deg) rotateY(${tiltRef.current.ry}deg) rotateZ(${tiltRef.current.rz}deg) scale(${scale})`;
 
-      // Dynamic ground shadow breathes with height
+      // Dynamic ground shadow breathes with height (lighter, tighter in light theme)
       if (shadow) {
-        const shadowScale = 1.0 - (floatOffsetY / 9) * 0.15;
-        const shadowAlpha = 0.55 - (floatOffsetY / 9) * 0.15;
-        shadow.style.transform = `scale(${Math.max(0.65, Math.min(1.35, shadowScale))})`;
-        shadow.style.opacity = `${Math.max(0.2, Math.min(0.8, shadowAlpha))}`;
+        const isLight = !document.documentElement.classList.contains('dark');
+        const shadowScale = 1.0 - (floatOffsetY / 9) * (isLight ? 0.08 : 0.15);
+        const shadowAlpha = isLight
+          ? 0.28 - (floatOffsetY / 9) * 0.08
+          : 0.55 - (floatOffsetY / 9) * 0.15;
+        shadow.style.transform = `scale(${Math.max(0.7, Math.min(isLight ? 1.1 : 1.35, shadowScale))})`;
+        shadow.style.opacity = `${Math.max(isLight ? 0.12 : 0.2, Math.min(isLight ? 0.4 : 0.8, shadowAlpha))}`;
       }
     };
 
@@ -355,7 +358,7 @@ export const FloatingHeroObject3D: React.FC<FloatingHeroObject3DProps> = ({
         {/* Dynamic Ground Shadow Under the Floating Pedestal */}
         <div 
           ref={shadowRef}
-          className="absolute -bottom-3 left-1/2 -translate-x-1/2 w-[76%] h-4 bg-slate-900/40 dark:bg-black/70 blur-md rounded-full pointer-events-none transition-all duration-150"
+          className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-[58%] h-2.5 bg-slate-900/20 dark:bg-black/70 blur-[6px] dark:blur-md rounded-full pointer-events-none transition-all duration-150"
         />
 
         {/* High-Resolution Isolated 3D Object (Crisp, zero-frame, pure transparent background) */}
@@ -368,7 +371,7 @@ export const FloatingHeroObject3D: React.FC<FloatingHeroObject3DProps> = ({
               initPosition();
             }
           }}
-          className="w-full h-auto object-contain block select-none pointer-events-none drop-shadow-[0_18px_28px_rgba(0,0,0,0.35)] dark:drop-shadow-[0_20px_35px_rgba(0,0,0,0.7)]"
+          className="w-full h-auto object-contain block select-none pointer-events-none drop-shadow-[0_8px_12px_rgba(0,0,0,0.14)] dark:drop-shadow-[0_20px_35px_rgba(0,0,0,0.7)]"
           style={{
             imageRendering: 'auto',
           }}
