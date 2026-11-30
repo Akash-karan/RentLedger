@@ -1,13 +1,20 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, CheckCircle2, Receipt, AlertTriangle } from 'lucide-react';
+import { X, CheckCircle2, Receipt, AlertTriangle, MessageCircle } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { House, Payment, PaymentMode, PaymentStatus, CurrencySymbol, getHouseMonthlyRent } from '../../types';
 import { currencyService } from '../../services/currencyService';
 import { formatReadableDate } from '../../utils/dateUtils';
+import {
+  buildRentReceiptMessage,
+  openWhatsAppRentReceipt,
+  resolveTenantContact,
+  toWhatsAppDigits,
+} from '../../utils/whatsappReceipt';
 import { ModalPortal } from '../Common/ModalPortal';
 import { ModalOverlay } from '../Common/ModalOverlay';
 import { CustomSelect } from '../Common/CustomSelect';
 import { Button } from '../Common/Button';
+import { toast } from '../Common/Toast';
 import { playCashSound } from '../../utils/sound';
 
 interface RecordPaymentModalProps {
@@ -41,6 +48,12 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const [customPaymentMode, setCustomPaymentMode] = useState<string>('');
   const [status, setStatus] = useState<PaymentStatus>('Paid');
   const [notes, setNotes] = useState<string>('');
+  const [receiptReady, setReceiptReady] = useState(false);
+  const [savedReceipt, setSavedReceipt] = useState<{
+    message: string;
+    digits: string | null;
+    tenantLabel: string;
+  } | null>(null);
 
   // Duplicate rent check: same house + room + month/year (excludes Advance payments)
   const isDuplicatePayment = useMemo(() => {
@@ -107,6 +120,10 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const amountCeiling = status === 'Advance' ? roomAdvanceAmount : fixedRent;
 
   useEffect(() => {
+    if (!isOpen) return;
+    setReceiptReady(false);
+    setSavedReceipt(null);
+
     if (initialPayment) {
       setHouseId(initialPayment.houseId);
       setSelectedRoom(initialPayment.room || houseRooms[0] || 'Room 101');
@@ -198,18 +215,56 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       ? customPaymentMode.trim() 
       : paymentMode;
 
+    const amountNum = Number(amount);
     onSavePayment({
       id: initialPayment?.id,
       houseId,
       room: selectedRoom,
-      amount: Number(amount),
+      amount: amountNum,
       paymentDate,
       paymentMode: finalMode,
       status,
       notes: notes.trim() || undefined,
     });
 
-    onClose();
+    const house = houses.find((h) => h.id === houseId);
+    const contact = resolveTenantContact(house, selectedRoom);
+    const message = buildRentReceiptMessage({
+      houseName: house?.name || 'Property',
+      room: selectedRoom,
+      tenantName: contact.name,
+      amount: amountNum,
+      currency,
+      paymentMode: finalMode,
+      status,
+      paymentDate,
+      notes: notes.trim() || undefined,
+    });
+    setSavedReceipt({
+      message,
+      digits: toWhatsAppDigits(contact.countryCode, contact.phone),
+      tenantLabel: contact.name || contact.phone || 'tenant',
+    });
+    setReceiptReady(true);
+
+    try {
+      confetti({
+        particleCount: 70,
+        spread: 60,
+        origin: { y: 0.7 },
+        disableForReducedMotion: true,
+      });
+    } catch {}
+  };
+
+  const handleSendWhatsApp = () => {
+    if (!savedReceipt) return;
+    openWhatsAppRentReceipt(savedReceipt.message, savedReceipt.digits);
+    if (savedReceipt.digits) {
+      toast.show(`WhatsApp opened for ${savedReceipt.tenantLabel}. Tap Send to deliver.`, 'info', 5000);
+    } else {
+      toast.show('No tenant phone on file — pick a WhatsApp chat, then tap Send.', 'info', 6000);
+    }
   };
 
   if (!isOpen) return null;
@@ -239,7 +294,11 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
           {/* FIXED HEADER */}
           <div className="px-6 py-4 border-b border-slate-100 dark:border-zinc-800/80 flex items-center justify-between shrink-0">
             <h2 className="font-outfit text-lg font-bold text-slate-900 dark:text-white">
-              {initialPayment ? 'Edit Payment' : 'Record Payment'}
+              {receiptReady
+                ? 'Payment Saved'
+                : initialPayment
+                  ? 'Edit Payment'
+                  : 'Record Payment'}
             </h2>
             <button
               type="button"
@@ -250,7 +309,51 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
             </button>
           </div>
 
-          {/* FORM WRAPPER */}
+          {receiptReady && savedReceipt ? (
+            <div className="flex flex-col flex-1 overflow-hidden min-h-0">
+              <div className="p-6 space-y-4 overflow-y-auto flex-1">
+                <div className="flex items-start space-x-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/40 p-4">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white">
+                      {initialPayment ? 'Changes saved' : 'Payment recorded'}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 font-medium leading-relaxed">
+                      Send a branded receipt on WhatsApp. WhatsApp will open with the message ready — you tap Send.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900/50 p-4">
+                  <div className="flex items-center space-x-2 mb-2">
+                    <Receipt className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                      Receipt preview
+                    </span>
+                  </div>
+                  <pre className="whitespace-pre-wrap text-xs font-medium text-slate-700 dark:text-zinc-300 font-sans leading-relaxed">
+                    {savedReceipt.message}
+                  </pre>
+                </div>
+
+                {!savedReceipt.digits && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium leading-relaxed">
+                    No phone number on this room — WhatsApp will ask you to choose a chat.
+                  </p>
+                )}
+              </div>
+
+              <div className="px-6 py-4 border-t border-slate-100 dark:border-zinc-800/80 flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2 shrink-0 bg-white dark:bg-[#141414] rounded-b-2xl">
+                <Button type="button" variant="secondary" onClick={onClose}>
+                  Done
+                </Button>
+                <Button type="button" variant="primary" icon={MessageCircle} onClick={handleSendWhatsApp}>
+                  Send WhatsApp Receipt
+                </Button>
+              </div>
+            </div>
+          ) : (
+          /* FORM WRAPPER */
           <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden min-h-0">
             
             {/* SCROLLABLE BODY */}
@@ -493,6 +596,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
             </div>
 
           </form>
+          )}
 
         </div>
       </ModalOverlay>

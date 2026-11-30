@@ -5,12 +5,14 @@ import {
   Download,
   AlertTriangle,
   X,
+  MessageCircle,
 } from 'lucide-react';
 import type { ColInfo } from 'xlsx';
 import { toast } from '../Common/Toast';
 import { House, Payment, CurrencySymbol, getUserDisplayName, isActivePayment } from '../../types';
 import { currencyService } from '../../services/currencyService';
 import { formatFullDate, formatReadableTime } from '../../utils/dateUtils';
+import { buildReceiptFromPayment, openWhatsAppRentReceipt } from '../../utils/whatsappReceipt';
 import { ModalPortal } from '../Common/ModalPortal';
 import { ModalOverlay } from '../Common/ModalOverlay';
 import { CustomSelect } from '../Common/CustomSelect';
@@ -373,24 +375,43 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
                       <td className="px-4 py-3.5 text-right whitespace-nowrap align-top">
                         {isDeleted ? (
                           <span className="text-[10px] font-bold uppercase text-slate-400 dark:text-zinc-500">Removed</span>
-                        ) : house?.userRole === 'viewer' ? (
-                          <span className="text-[10px] font-bold uppercase text-slate-400 dark:text-zinc-500">View only</span>
                         ) : (
                           <div className="flex items-center justify-end space-x-1">
                             <button
-                              onClick={() => onEditPayment(p)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                              title="Edit Record"
+                              onClick={() => {
+                                const { message, digits, contact } = buildReceiptFromPayment(p, house, currency);
+                                openWhatsAppRentReceipt(message, digits);
+                                if (digits) {
+                                  toast.show(`WhatsApp opened for ${contact.name || 'tenant'}. Tap Send to deliver.`, 'info', 5000);
+                                } else {
+                                  toast.show('No tenant phone on file — pick a WhatsApp chat, then tap Send.', 'info', 6000);
+                                }
+                              }}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                              title="Send WhatsApp Receipt"
                             >
-                              <Edit3 className="w-4 h-4" />
+                              <MessageCircle className="w-4 h-4" />
                             </button>
-                            <button
-                              onClick={() => setDeleteConfirmId(p.id)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                              title="Delete Record"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {house?.userRole === 'viewer' ? (
+                              <span className="text-[10px] font-bold uppercase text-slate-400 dark:text-zinc-500 pl-1">View only</span>
+                            ) : (
+                              <>
+                                <button
+                                  onClick={() => onEditPayment(p)}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                                  title="Edit Record"
+                                >
+                                  <Edit3 className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={() => setDeleteConfirmId(p.id)}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                                  title="Delete Record"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         )}
                       </td>
