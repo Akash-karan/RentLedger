@@ -5,6 +5,7 @@ import { House, Payment, PaymentMode, PaymentStatus, CurrencySymbol, getHouseMon
 import { currencyService } from '../../services/currencyService';
 import { formatReadableDate } from '../../utils/dateUtils';
 import { ModalPortal } from '../Common/ModalPortal';
+import { ModalOverlay } from '../Common/ModalOverlay';
 import { CustomSelect } from '../Common/CustomSelect';
 import { Button } from '../Common/Button';
 import { playCashSound } from '../../utils/sound';
@@ -232,7 +233,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 
   return (
     <ModalPortal>
-      <div className="modal-overlay animate-fadeIn">
+      <ModalOverlay onClose={onClose} className="animate-fadeIn">
         <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full shadow-2xl flex flex-col max-h-[85vh] overflow-hidden animate-scaleUp">
           
           {/* FIXED HEADER */}
@@ -494,7 +495,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
           </form>
 
         </div>
-      </div>
+      </ModalOverlay>
     </ModalPortal>
   );
 };

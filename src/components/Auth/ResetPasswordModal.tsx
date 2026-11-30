@@ -3,6 +3,7 @@ import { AlertCircle, Check, Lock } from 'lucide-react';
 import { supabase } from '../../services/supabaseClient';
 import { PASSWORD_RULES, friendlyAuthError, isStrongPassword } from '../../services/authService';
 import { ModalPortal } from '../Common/ModalPortal';
+import { ModalOverlay } from '../Common/ModalOverlay';
 import { Button } from '../Common/Button';
 
 interface ResetPasswordModalProps {
@@ -38,7 +39,7 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({ onDone }
 
   return (
     <ModalPortal>
-      <div className="modal-overlay animate-fadeIn">
+      <ModalOverlay onClose={onDone} className="animate-fadeIn">
         <div
           role="dialog"
           aria-modal="true"
@@ -114,7 +115,7 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({ onDone }
             </Button>
           </form>
         </div>
-      </div>
+      </ModalOverlay>
     </ModalPortal>
   );
 };

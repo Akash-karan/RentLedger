@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, Download, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import { AddressProofFile } from '../../types';
 import { ModalPortal } from './ModalPortal';
+import { ModalOverlay } from './ModalOverlay';
 import { Button } from './Button';
 import { supabaseService } from '../../services/supabaseService';
 
@@ -91,7 +92,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
 
   return (
     <ModalPortal>
-      <div className="modal-overlay animate-fadeIn">
+      <ModalOverlay onClose={onClose} className="animate-fadeIn">
         {/* Fixed Outer Modal Box */}
         <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-5xl w-full shadow-2xl flex flex-col h-[88vh] overflow-hidden animate-scaleUp">
           
@@ -214,7 +215,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
           </div>
 
         </div>
-      </div>
+      </ModalOverlay>
     </ModalPortal>
   );
 };

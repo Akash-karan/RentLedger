@@ -16,6 +16,7 @@ import { currencyService } from '../../services/currencyService';
 import { CustomSelect } from '../Common/CustomSelect';
 import { PdfIconSVG, JpgIconSVG, PngIconSVG } from '../Common/FileTypeIcons';
 import { ModalPortal } from '../Common/ModalPortal';
+import { ModalOverlay } from '../Common/ModalOverlay';
 import { Button } from '../Common/Button';
 import { FigmaPropertiesIcon } from '../Common/FigmaIcons';
 import { compressImage } from '../../utils/image';
@@ -312,7 +313,7 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
       {/* Property Details Modal */}
       {isPropertyModalOpen && (
         <ModalPortal>
-          <div className="modal-overlay animate-fadeIn">
+          <ModalOverlay onClose={() => { if (initialHouse) { setIsPropertyModalOpen(false); } else { onCancel(); } }} className="animate-fadeIn">
             <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full shadow-2xl flex flex-col max-h-[85vh] overflow-hidden animate-scaleUp">
               
               {/* FIXED HEADER */}
@@ -458,7 +459,7 @@ export const PropertyFormView: React.FC<PropertyFormViewProps> = ({
               </form>
 
             </div>
-          </div>
+          </ModalOverlay>
         </ModalPortal>
       )}
 

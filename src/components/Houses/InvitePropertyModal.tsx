@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Eye, Edit3, AlertCircle } from 'lucide-react';
 import { House, ShareRole } from '../../types';
 import { ModalPortal } from '../Common/ModalPortal';
+import { ModalOverlay } from '../Common/ModalOverlay';
 import { toast } from '../Common/Toast';
 import { shareService, EMAIL_PATTERN } from '../../services/shareService';
 import { Button } from '../Common/Button';
@@ -71,7 +72,7 @@ export const InvitePropertyModal: React.FC<InvitePropertyModalProps> = ({
 
   return (
     <ModalPortal>
-      <div className="modal-overlay animate-fadeIn">
+      <ModalOverlay onClose={onClose} className="animate-fadeIn">
         <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full shadow-2xl flex flex-col max-h-[85vh] overflow-hidden animate-scaleUp">
           
           {/* Header */}
@@ -172,7 +173,7 @@ export const InvitePropertyModal: React.FC<InvitePropertyModalProps> = ({
           </div>
 
         </div>
-      </div>
+      </ModalOverlay>
     </ModalPortal>
   );
 };

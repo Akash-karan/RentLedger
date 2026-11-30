@@ -286,7 +286,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   right: 0;
   bottom: 0;
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
   min-height: 100vh;
   z-index: 99999;
   display: flex;
@@ -296,6 +296,7 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   background-color: rgba(0, 0, 0, 0.4);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
+  overscroll-behavior: none;
 }
 
 /* Adaptable Card & Badge Utilities for Light and Dark Themes */

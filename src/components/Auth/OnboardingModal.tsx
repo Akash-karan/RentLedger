@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ModalPortal } from '../Common/ModalPortal';
+import { ModalOverlay } from '../Common/ModalOverlay';
 import { AppUser, OwnerProfile, authService } from '../../services/authService';
 
 interface OnboardingModalProps {
@@ -56,7 +57,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ user, onComple
 
   return (
     <ModalPortal>
-      <div className="modal-overlay animate-fadeIn">
+      <ModalOverlay closeOnBackdrop={false} className="animate-fadeIn">
         <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-3xl max-w-md w-full p-7 shadow-2xl space-y-6 animate-scaleUp">
           
           {/* Header */}
@@ -149,7 +150,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ user, onComple
           </form>
 
         </div>
-      </div>
+      </ModalOverlay>
     </ModalPortal>
   );
 };

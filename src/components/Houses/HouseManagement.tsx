@@ -30,6 +30,7 @@ import { PropertyFormView } from './PropertyFormView';
 import { formatDueDate } from '../../utils/dateUtils';
 import { currencyService } from '../../services/currencyService';
 import { ModalPortal } from '../Common/ModalPortal';
+import { ModalOverlay } from '../Common/ModalOverlay';
 import { FileTypeIconGroup, PdfIconSVG, JpgIconSVG, PngIconSVG } from '../Common/FileTypeIcons';
 import { CustomSelect } from '../Common/CustomSelect';
 import { DocumentViewerModal } from '../Common/DocumentViewerModal';
@@ -616,7 +617,7 @@ export const HouseManagement: React.FC<HouseManagementProps> = ({
       {/* Wireframe 2 Room Showcase Modal */}
       {viewingRoomModal && (
         <ModalPortal>
-          <div className="modal-overlay animate-fadeIn">
+          <ModalOverlay onClose={() => setViewingRoomModal(null)} className="animate-fadeIn">
             <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-md w-full shadow-2xl flex flex-col max-h-[85vh] overflow-hidden animate-scaleUp">
               
               {/* FIXED HEADER */}
@@ -713,14 +714,14 @@ export const HouseManagement: React.FC<HouseManagementProps> = ({
               </div>
 
             </div>
-          </div>
+          </ModalOverlay>
         </ModalPortal>
       )}
 
       {/* Delete Property Confirmation Modal (TEXT-ONLY Buttons) */}
       {deleteConfirmId && (
         <ModalPortal>
-          <div className="modal-overlay">
+          <ModalOverlay onClose={() => setDeleteConfirmId(null)}>
             <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white">Delete Property?</h3>
@@ -749,7 +750,7 @@ export const HouseManagement: React.FC<HouseManagementProps> = ({
                 </button>
               </div>
             </div>
-          </div>
+          </ModalOverlay>
         </ModalPortal>
       )}
 

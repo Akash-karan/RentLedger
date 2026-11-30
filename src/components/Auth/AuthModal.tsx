@@ -11,6 +11,7 @@ import {
   isStrongPassword,
 } from '../../services/authService';
 import { ModalPortal } from '../Common/ModalPortal';
+import { ModalOverlay } from '../Common/ModalOverlay';
 import { Button } from '../Common/Button';
 
 type Mode = 'signin' | 'signup' | 'forgot' | 'check-email';
@@ -222,7 +223,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onDemoSig
 
   return (
     <ModalPortal>
-      <div className="modal-overlay">
+      <ModalOverlay onClose={onClose}>
         <div
           role="dialog"
           aria-modal="true"
@@ -503,7 +504,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onDemoSig
           )}
 
         </div>
-      </div>
+      </ModalOverlay>
     </ModalPortal>
   );
 };

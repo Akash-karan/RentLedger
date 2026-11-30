@@ -17,6 +17,7 @@ import { toast } from '../Common/Toast';
 import { CurrencySymbol, House, Payment, getUserDisplayName } from '../../types';
 import { Button } from '../Common/Button';
 import { ModalPortal } from '../Common/ModalPortal';
+import { ModalOverlay } from '../Common/ModalOverlay';
 
 const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
 
@@ -165,7 +166,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {userEmail ? (
             <button
               onClick={() => setIsSignOutConfirmOpen(true)}
-              className="px-4 py-2 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/20 hover:bg-rose-500/20 transition-colors flex items-center space-x-2 cursor-pointer self-start sm:self-auto"
+              className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 shadow-md border border-rose-600/80 transition-colors flex items-center space-x-2 cursor-pointer self-start sm:self-auto"
             >
               <LogOut className="w-4 h-4" />
               <span>Sign Out</span>
@@ -349,7 +350,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {isSignOutConfirmOpen && (
         <ModalPortal>
-          <div className="modal-overlay">
+          <ModalOverlay onClose={() => setIsSignOutConfirmOpen(false)}>
             <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
               <div className="flex items-center space-x-3 text-rose-600">
                 <LogOut className="w-5 h-5" />
@@ -378,7 +379,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               </div>
             </div>
-          </div>
+          </ModalOverlay>
         </ModalPortal>
       )}
     </>

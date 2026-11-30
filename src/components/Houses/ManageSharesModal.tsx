@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Trash2, LogOut } from 'lucide-react';
 import { House, PropertyShare } from '../../types';
 import { ModalPortal } from '../Common/ModalPortal';
+import { ModalOverlay } from '../Common/ModalOverlay';
 import { toast } from '../Common/Toast';
 import { shareService } from '../../services/shareService';
 
@@ -68,7 +69,7 @@ export const ManageSharesModal: React.FC<ManageSharesModalProps> = ({
 
   return (
     <ModalPortal>
-      <div className="modal-overlay animate-fadeIn">
+      <ModalOverlay onClose={onClose} className="animate-fadeIn">
         <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full shadow-2xl flex flex-col max-h-[85vh] overflow-hidden animate-scaleUp">
           
           {/* Header */}
@@ -153,7 +154,7 @@ export const ManageSharesModal: React.FC<ManageSharesModalProps> = ({
           </div>
 
         </div>
-      </div>
+      </ModalOverlay>
     </ModalPortal>
   );
 };

@@ -12,6 +12,7 @@ import { House, Payment, CurrencySymbol, getUserDisplayName, isActivePayment } f
 import { currencyService } from '../../services/currencyService';
 import { formatFullDate, formatReadableTime } from '../../utils/dateUtils';
 import { ModalPortal } from '../Common/ModalPortal';
+import { ModalOverlay } from '../Common/ModalOverlay';
 import { CustomSelect } from '../Common/CustomSelect';
 import { Button } from '../Common/Button';
 
@@ -404,7 +405,7 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
 
       {deleteConfirmId && (
         <ModalPortal>
-          <div className="modal-overlay">
+          <ModalOverlay onClose={() => setDeleteConfirmId(null)}>
             <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
               <div className="flex items-center space-x-3 text-rose-600">
                 <AlertTriangle className="w-6 h-6" />
@@ -431,7 +432,7 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
                 </button>
               </div>
             </div>
-          </div>
+          </ModalOverlay>
         </ModalPortal>
       )}
 
