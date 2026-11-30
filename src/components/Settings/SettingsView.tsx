@@ -16,6 +16,7 @@ import { AppUser, OwnerProfile, authService } from '../../services/authService';
 import { toast } from '../Common/Toast';
 import { CurrencySymbol, House, Payment, getUserDisplayName } from '../../types';
 import { Button } from '../Common/Button';
+import { ModalPortal } from '../Common/ModalPortal';
 
 const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
 
@@ -49,6 +50,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onSaveProfile,
   onImportData,
 }) => {
+  const [isSignOutConfirmOpen, setIsSignOutConfirmOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const userEmail = user?.email || '';
@@ -162,7 +164,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {userEmail ? (
             <button
-              onClick={onSignOut}
+              onClick={() => setIsSignOutConfirmOpen(true)}
               className="px-4 py-2 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/20 hover:bg-rose-500/20 transition-colors flex items-center space-x-2 cursor-pointer self-start sm:self-auto"
             >
               <LogOut className="w-4 h-4" />
@@ -344,6 +346,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
       </div>
+
+      {isSignOutConfirmOpen && (
+        <ModalPortal>
+          <div className="modal-overlay">
+            <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+              <div className="flex items-center space-x-3 text-rose-600">
+                <LogOut className="w-5 h-5" />
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">Sign Out?</h3>
+              </div>
+              <p className="text-sm text-slate-500 dark:text-zinc-400 leading-relaxed">
+                Do you really want to leave?
+              </p>
+              <div className="flex justify-end space-x-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsSignOutConfirmOpen(false)}
+                  className="form-btn text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-900 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSignOutConfirmOpen(false);
+                    onSignOut();
+                  }}
+                  className="form-btn text-white bg-rose-600 hover:bg-rose-500 text-sm font-semibold shadow-md"
+                >
+                  Sign Out
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
     </>
   );
 };

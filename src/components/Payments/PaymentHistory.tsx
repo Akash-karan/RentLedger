@@ -27,17 +27,11 @@ interface PaymentHistoryProps {
 const actorLabel = (name?: string, email?: string): string => {
   if (name && name.trim()) return name.trim();
   if (email) return getUserDisplayName(email);
-  return 'Unknown user';
+  return 'Unknown User';
 };
 
-const deletionMessage = (p: Payment): string => {
-  const who = actorLabel(p.deletedByName, p.deletedByEmail);
-  const when = p.deletedAt ? new Date(p.deletedAt) : null;
-  if (!when || isNaN(when.getTime())) {
-    return `This entry was deleted by ${who}.`;
-  }
-  return `This entry was deleted by ${who} on ${formatFullDate(when)} at ${formatReadableTime(when)}.`;
-};
+const deletedByLabel = (p: Payment): string =>
+  `Deleted by ${actorLabel(p.deletedByName, p.deletedByEmail)}`;
 
 export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
   payments,
@@ -154,7 +148,7 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
         safe(p.paymentMode || ''),
         p.deletedAt ? 'Deleted' : (p.status || ''),
         safe(actorLabel(p.createdByName, p.createdByEmail)),
-        safe(p.deletedAt ? deletionMessage(p) : (p.notes || '')),
+        safe(p.deletedAt ? deletedByLabel(p) : (p.notes || '')),
         p.deletedAt ? 'Yes' : 'No',
       ];
     });
@@ -287,7 +281,7 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
               <thead className="bg-slate-50 dark:bg-zinc-900/70 text-slate-500 dark:text-zinc-400 text-xs uppercase font-bold border-b border-slate-100 dark:border-zinc-800">
                 <tr>
                   <th className="px-4 py-3.5">Date &amp; Time</th>
-                  <th className="px-4 py-3.5">Property &amp; Tenant</th>
+                  <th className="px-4 py-3.5">Property &amp; Room</th>
                   <th className="px-4 py-3.5">Amount</th>
                   <th className="px-4 py-3.5">Mode</th>
                   <th className="px-4 py-3.5">Status</th>
@@ -299,11 +293,12 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
               <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/60">
                 {filteredPayments.map(p => {
                   const house = houseMap.get(p.houseId);
-                  const roomDetail = house?.roomsDetails?.find(r => r.name === p.room);
-                  const tenantName = roomDetail?.tenantName || house?.tenantName || 'Vacant';
                   const isDeleted = Boolean(p.deletedAt);
                   const enteredBy = actorLabel(p.createdByName, p.createdByEmail);
-                  const entryAt = p.createdAt || p.paymentDate;
+                  const dateLabel = isDeleted && p.deletedAt ? p.deletedAt : p.paymentDate;
+                  const timeLabel = isDeleted && p.deletedAt ? p.deletedAt : (p.createdAt || p.paymentDate);
+                  const propertyName = house ? house.name : 'Unknown Property';
+                  const roomLabel = p.room || '—';
 
                   return (
                     <tr
@@ -315,42 +310,22 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
                       }`}
                     >
                       <td className="px-4 py-3.5 whitespace-nowrap font-sans text-xs text-slate-700 dark:text-zinc-300 font-semibold align-top">
-                        <div className={isDeleted ? 'opacity-50 line-through' : ''}>
-                          <div>{formatFullDate(p.paymentDate)}</div>
-                          <div className="text-slate-400 dark:text-zinc-500 font-medium mt-0.5">
-                            {formatReadableTime(entryAt) || '—'}
-                          </div>
+                        <div>{formatFullDate(dateLabel)}</div>
+                        <div className="text-slate-400 dark:text-zinc-500 font-medium mt-0.5">
+                          {formatReadableTime(timeLabel) || '—'}
                         </div>
                       </td>
                       <td className="px-4 py-3.5 align-top">
-                        {isDeleted ? (
-                          <div className="space-y-1.5 max-w-xs">
-                            <span className="inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200/70 dark:border-rose-900/50">
-                              Deleted
-                            </span>
-                            <p className="text-xs text-slate-600 dark:text-zinc-300 font-medium leading-relaxed">
-                              {deletionMessage(p)}
-                            </p>
-                            <p className="text-[11px] text-slate-400 dark:text-zinc-500">
-                              Originally: {house ? house.name : 'Unknown Property'}
-                              {p.room ? ` • ${p.room}` : ''}
-                              {tenantName ? ` • ${tenantName}` : ''}
-                            </p>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="font-bold text-slate-900 dark:text-white">
-                              {house ? house.name : 'Unknown Property'}
-                            </div>
-                            <div className="text-xs text-slate-400 dark:text-zinc-500 font-medium">
-                              {tenantName}{p.room ? ` • ${p.room}` : ''}
-                            </div>
-                          </>
-                        )}
+                        <div className={`font-bold ${isDeleted ? 'text-slate-500 dark:text-zinc-400' : 'text-slate-900 dark:text-white'}`}>
+                          {propertyName}
+                        </div>
+                        <div className="text-xs text-slate-400 dark:text-zinc-500 font-medium">
+                          {roomLabel}
+                        </div>
                       </td>
                       <td className={`px-4 py-3.5 whitespace-nowrap font-outfit font-extrabold align-top ${
                         isDeleted
-                          ? 'text-slate-400 dark:text-zinc-600 line-through'
+                          ? 'text-slate-400 dark:text-zinc-600'
                           : 'text-emerald-600 dark:text-emerald-400'
                       }`}>
                         {isDeleted ? '—' : currencyService.formatCurrency(p.amount, currency)}
@@ -366,9 +341,14 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap align-top">
                         {isDeleted ? (
-                          <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50">
-                            Deleted
-                          </span>
+                          <div className="space-y-1">
+                            <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50">
+                              Deleted
+                            </span>
+                            <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                              {deletedByLabel(p)}
+                            </div>
+                          </div>
                         ) : (
                           <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
                             p.status === 'Paid'
@@ -384,10 +364,6 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
                       <td className="px-4 py-3.5 align-top whitespace-nowrap">
                         <div className={`text-xs font-semibold ${isDeleted ? 'text-slate-400 dark:text-zinc-500' : 'text-slate-800 dark:text-zinc-200'}`}>
                           {enteredBy}
-                        </div>
-                        <div className="text-[11px] text-slate-400 dark:text-zinc-500 font-medium mt-0.5">
-                          {formatFullDate(entryAt)}
-                          {formatReadableTime(entryAt) ? ` · ${formatReadableTime(entryAt)}` : ''}
                         </div>
                       </td>
                       <td className="px-4 py-3.5 text-xs text-slate-500 dark:text-zinc-400 max-w-xs truncate font-medium align-top">
