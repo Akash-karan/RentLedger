@@ -91,9 +91,10 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers });
   if (req.method !== 'POST') return reply(405, { error: 'Method not allowed' });
 
-  const smtpUser = Deno.env.get('SMTP_USER');
-  const smtpPass = Deno.env.get('SMTP_PASS');
-  const appUrl = (Deno.env.get('APP_URL') ?? '').replace(/\/$/, '');
+  // Gmail App Passwords are often copied with spaces; strip them.
+  const smtpUser = (Deno.env.get('SMTP_USER') ?? '').trim();
+  const smtpPass = (Deno.env.get('SMTP_PASS') ?? '').replace(/\s+/g, '');
+  const appUrl = (Deno.env.get('APP_URL') ?? '').trim().replace(/\/$/, '');
   if (!smtpUser || !smtpPass || !appUrl) {
     console.error('send-invite-email: missing SMTP_USER, SMTP_PASS or APP_URL secret');
     return reply(503, { error: 'Email delivery is not configured. Set SMTP_USER, SMTP_PASS and APP_URL.' });
