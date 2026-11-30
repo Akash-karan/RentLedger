@@ -61,7 +61,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             <div className="relative">
               <img 
-                src="/logo.png" 
+                src="/logo.png?v=2" 
                 alt="Rento Logo" 
                 className="w-9 h-9 object-contain group-hover:scale-105 transition-transform duration-200" 
               />

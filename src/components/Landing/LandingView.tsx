@@ -965,7 +965,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
       <footer className="relative z-10 py-8 border-t border-slate-200 dark:border-white/10 text-xs text-slate-500 dark:text-zinc-500 bg-white dark:bg-black transition-colors">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center space-x-3">
-            <img src="/logo.png" alt="Rento Logo" className="w-6 h-6 object-contain" />
+            <img src="/logo.png?v=2" alt="Rento Logo" className="w-6 h-6 object-contain" />
             <span className="font-bold text-slate-900 dark:text-white font-outfit text-sm">Rento</span>
             <span>•</span>
             <span>Smart Property & Rent Management</span>
