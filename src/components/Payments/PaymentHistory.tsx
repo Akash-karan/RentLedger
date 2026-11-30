@@ -388,7 +388,7 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
                                 }
                               }}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                              title="Send WhatsApp Receipt"
+                              title="Send via WhatsApp"
                             >
                               <MessageCircle className="w-4 h-4" />
                             </button>

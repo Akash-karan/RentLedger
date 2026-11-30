@@ -232,7 +232,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 mb-10">
           <button
             onClick={onOpenAuth}
-            className="primary-action-btn text-sm px-8 py-3.5 group shadow-lg cursor-pointer w-full sm:w-auto"
+            className="primary-action-btn text-sm px-8 py-3.5 group cursor-pointer w-full sm:w-auto"
           >
             <span>Get Started</span>
             <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />

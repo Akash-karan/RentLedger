@@ -1,6 +1,5 @@
 import { CurrencySymbol, House, Payment } from '../types';
 import { currencyService } from '../services/currencyService';
-import { formatFullDate } from './dateUtils';
 
 export interface TenantContact {
   name?: string;
@@ -9,15 +8,9 @@ export interface TenantContact {
 }
 
 export interface ReceiptPayload {
-  houseName: string;
-  room?: string;
   tenantName?: string;
   amount: number;
   currency: CurrencySymbol;
-  paymentMode: string;
-  status: string;
-  paymentDate: string;
-  notes?: string;
 }
 
 /** Digits-only international number for wa.me (e.g. 919876543210). */
@@ -53,28 +46,14 @@ export const resolveTenantContact = (house?: House, roomName?: string): TenantCo
   };
 };
 
+/** Short, conversational payment confirmation for WhatsApp. */
 export const buildRentReceiptMessage = (payload: ReceiptPayload): string => {
   const amountLabel = currencyService.formatCurrency(payload.amount, payload.currency);
-  const dateLabel = formatFullDate(payload.paymentDate) || payload.paymentDate;
-  const lines = [
-    '*Rento Rent Receipt*',
-    '',
-    `*Property:* ${payload.houseName}`,
-  ];
-  if (payload.room) lines.push(`*Room:* ${payload.room}`);
-  if (payload.tenantName) lines.push(`*Tenant:* ${payload.tenantName}`);
-  lines.push(
-    '',
-    `*Amount:* ${amountLabel}`,
-    `*Mode:* ${payload.paymentMode}`,
-    `*Status:* ${payload.status}`,
-    `*Date:* ${dateLabel}`,
-  );
-  if (payload.notes?.trim()) {
-    lines.push(`*Notes:* ${payload.notes.trim()}`);
+  const name = payload.tenantName?.trim();
+  if (name) {
+    return `Hi ${name}, we have received your rent payment of ${amountLabel} for this month. Thank you for your payment!`;
   }
-  lines.push('', 'Thank you for your payment.', '— Sent via Rento');
-  return lines.join('\n');
+  return `Hi, we have received your rent payment of ${amountLabel} for this month. Thank you for your payment!`;
 };
 
 export const buildReceiptFromPayment = (
@@ -84,15 +63,9 @@ export const buildReceiptFromPayment = (
 ): { message: string; digits: string | null; contact: TenantContact } => {
   const contact = resolveTenantContact(house, payment.room);
   const message = buildRentReceiptMessage({
-    houseName: house?.name || 'Property',
-    room: payment.room,
     tenantName: contact.name,
     amount: payment.amount,
     currency,
-    paymentMode: String(payment.paymentMode),
-    status: payment.status,
-    paymentDate: payment.paymentDate,
-    notes: payment.notes,
   });
   const digits = toWhatsAppDigits(contact.countryCode, contact.phone);
   return { message, digits, contact };
