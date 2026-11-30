@@ -49,8 +49,10 @@ export const FloatingHeroObject3D: React.FC<FloatingHeroObject3DProps> = ({
     const maxY = Math.max(16, parentRect.height - objHeight - 16);
     const middleY = Math.max(16, Math.min(maxY, Math.round((parentRect.height - objHeight) / 2) + 80));
 
-    // Sit ~80% from center toward each side → ~10–20% margin from the viewport edges.
-    const sideMargin = Math.round(parentRect.width * 0.15);
+    // Sit near the side gutters with a modest edge pad (~6–8%), keeping clear of hero copy.
+    const sideMargin = Math.round(
+      parentRect.width * (parentRect.width >= 1536 ? 0.06 : parentRect.width >= 1280 ? 0.07 : 0.08)
+    );
 
     if (position === 'left') {
       if (parentRect.width >= 1024) {
