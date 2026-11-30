@@ -64,7 +64,13 @@ class ShareService {
         const { error } = await supabase.from('property_shares').update({ role: params.role }).eq('id', existing.id);
         if (error) throw new Error('Could not update access. Please try again.');
       }
-      return { created: false, emailSent: false };
+      // Re-send invite email for an existing collaborator (fixes failed first delivery).
+      const emailResult = await emailService.sendShareInviteEmail(existing.id, true);
+      return {
+        created: false,
+        emailSent: emailResult.sent,
+        emailError: emailResult.error,
+      };
     }
 
     const { data: inserted, error: insertError } = await supabase
@@ -83,7 +89,7 @@ class ShareService {
       throw new Error('Could not share the property. Please try again.');
     }
 
-    const emailResult = await emailService.sendShareInviteEmail(inserted.id);
+    const emailResult = await emailService.sendShareInviteEmail(inserted.id, true);
     return { created: true, emailSent: emailResult.sent, emailError: emailResult.error };
   }
 

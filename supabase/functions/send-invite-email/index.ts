@@ -1,23 +1,16 @@
 // Supabase Edge Function: sends the "a property was shared with you" email.
 //
-// Sends through Gmail SMTP (free, no domain needed, ~500 emails/day per Gmail account).
+// Sends through Gmail SMTP (free). Uses Deno-native SMTP (denomailer) for Edge reliability.
 //
-// Required secrets (Dashboard > Edge Functions > Secrets, or `supabase secrets set ...`):
-//   SMTP_USER       - the Gmail address that sends the email, e.g. "rento.notifications@gmail.com"
-//   SMTP_PASS       - a Google "App password" for that account (16 characters, not the normal password)
-//   APP_URL         - public app URL used in the email link, e.g. "https://rento.vercel.app"
+// Required secrets:
+//   SMTP_USER, SMTP_PASS, APP_URL
 // Optional:
-//   SMTP_HOST       - defaults to smtp.gmail.com (port 465, implicit TLS; Supabase blocks 25 and 587)
-//   SMTP_FROM_NAME  - display name, defaults to "Rento"
-//   ALLOWED_ORIGINS - comma-separated list of origins allowed to call this function
-//
-// SUPABASE_URL and SUPABASE_ANON_KEY are injected automatically by Supabase.
+//   SMTP_HOST (default smtp.gmail.com), SMTP_FROM_NAME, ALLOWED_ORIGINS
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import nodemailer from 'npm:nodemailer@6.9.16';
+import { SMTPClient } from 'https://deno.land/x/denomailer@1.6.0/mod.ts';
 
 const MAX_INVITES_PER_HOUR = 30;
-const FRESH_SHARE_WINDOW_MS = 10 * 60 * 1000;
 
 const allowedOrigins = (Deno.env.get('ALLOWED_ORIGINS') ?? '')
   .split(',')
@@ -25,8 +18,17 @@ const allowedOrigins = (Deno.env.get('ALLOWED_ORIGINS') ?? '')
   .filter(Boolean);
 
 function corsHeaders(origin: string | null): Record<string, string> {
-  const allowOrigin =
-    allowedOrigins.length === 0 ? '*' : origin && allowedOrigins.includes(origin) ? origin : allowedOrigins[0];
+  // Reflect a known allowed origin; if the list is empty, allow the caller origin (or *).
+  let allowOrigin = '*';
+  if (origin) {
+    if (allowedOrigins.length === 0 || allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+      allowOrigin = origin;
+    } else {
+      allowOrigin = allowedOrigins[0];
+    }
+  } else if (allowedOrigins.length > 0) {
+    allowOrigin = allowedOrigins[0];
+  }
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -44,24 +46,31 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function buildEmail(ownerEmail: string, houseName: string, role: string, toEmail: string, appUrl: string) {
+function buildEmail(
+  ownerName: string,
+  ownerEmail: string,
+  houseName: string,
+  role: string,
+  toEmail: string,
+  appUrl: string,
+) {
   const roleLabel = role === 'editor' ? 'Editor (can view and edit)' : 'Viewer (read-only)';
-  const o = escapeHtml(ownerEmail);
+  const who = ownerName.trim() || ownerEmail;
+  const o = escapeHtml(who);
   const h = escapeHtml(houseName);
   const t = escapeHtml(toEmail);
   const u = escapeHtml(appUrl);
 
-  // Mail clients do not load web fonts, so the template sticks to a system stack.
   const html = `
   <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e4e4e7; border-radius: 16px; background-color: #ffffff;">
-    <h2 style="color: #09090b; margin-top: 0; font-size: 20px; font-weight: 700;">Property shared with you</h2>
-    <p style="color: #52525b; font-size: 14px; line-height: 1.5;"><strong>${o}</strong> shared a property with you on Rento.</p>
+    <h2 style="color: #09090b; margin-top: 0; font-size: 20px; font-weight: 700;">You're invited to a shared property</h2>
+    <p style="color: #52525b; font-size: 14px; line-height: 1.5;"><strong>${o}</strong> has invited you to access a shared property on Rento.</p>
     <div style="background-color: #fafafa; padding: 16px; border-radius: 12px; margin: 20px 0; border: 1px solid #e4e4e7;">
       <p style="margin: 0; font-size: 13px; color: #3f3f46;"><strong>Property:</strong> ${h}</p>
       <p style="margin: 6px 0 0 0; font-size: 13px; color: #3f3f46;"><strong>Access:</strong> ${roleLabel}</p>
-      <p style="margin: 6px 0 0 0; font-size: 13px; color: #3f3f46;"><strong>Your account email:</strong> ${t}</p>
+      <p style="margin: 6px 0 0 0; font-size: 13px; color: #3f3f46;"><strong>Sign in with:</strong> ${t}</p>
     </div>
-    <p style="color: #52525b; font-size: 14px; line-height: 1.5;">Sign in or create an account with the email above and verify it. The property will appear on your dashboard.</p>
+    <p style="color: #52525b; font-size: 14px; line-height: 1.5;">Open Rento, sign in or create an account with the email above, and verify it. The shared property will appear on your dashboard.</p>
     <div style="margin-top: 24px;">
       <a href="${u}" style="background-color: #09090b; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: 700; font-size: 14px; display: inline-block;">Open Rento</a>
     </div>
@@ -69,9 +78,9 @@ function buildEmail(ownerEmail: string, houseName: string, role: string, toEmail
     <p style="color: #a1a1aa; font-size: 12px; margin: 0;">If you were not expecting this, you can ignore this email.</p>
   </div>`;
 
-  const text = `${ownerEmail} shared a property with you on Rento.\n\nProperty: ${houseName}\nAccess: ${roleLabel}\nYour account email: ${toEmail}\n\nSign in or create an account with this email at ${appUrl} and verify it. The property will appear on your dashboard.`;
+  const text = `${who} has invited you to access a shared property on Rento.\n\nProperty: ${houseName}\nAccess: ${roleLabel}\nSign in with: ${toEmail}\n\nOpen ${appUrl}, sign in or create an account with this email, and verify it. The property will appear on your dashboard.`;
 
-  return { html, text };
+  return { html, text, subject: `${who} invited you to a shared property on Rento` };
 }
 
 Deno.serve(async (req) => {
@@ -84,18 +93,21 @@ Deno.serve(async (req) => {
 
   const smtpUser = Deno.env.get('SMTP_USER');
   const smtpPass = Deno.env.get('SMTP_PASS');
-  const appUrl = Deno.env.get('APP_URL');
+  const appUrl = (Deno.env.get('APP_URL') ?? '').replace(/\/$/, '');
   if (!smtpUser || !smtpPass || !appUrl) {
     console.error('send-invite-email: missing SMTP_USER, SMTP_PASS or APP_URL secret');
-    return reply(503, { error: 'Email delivery is not configured.' });
+    return reply(503, { error: 'Email delivery is not configured. Set SMTP_USER, SMTP_PASS and APP_URL.' });
   }
 
   const authHeader = req.headers.get('Authorization');
   if (!authHeader?.startsWith('Bearer ')) return reply(401, { error: 'Not signed in.' });
 
   let shareId: unknown;
+  let force = false;
   try {
-    ({ shareId } = await req.json());
+    const body = await req.json();
+    shareId = body?.shareId;
+    force = Boolean(body?.force);
   } catch {
     return reply(400, { error: 'Invalid request body.' });
   }
@@ -103,7 +115,6 @@ Deno.serve(async (req) => {
     return reply(400, { error: 'Invalid share id.' });
   }
 
-  // User-scoped client: every query below runs under the caller's RLS.
   const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
     global: { headers: { Authorization: authHeader } },
     auth: { persistSession: false, autoRefreshToken: false },
@@ -126,21 +137,24 @@ Deno.serve(async (req) => {
   }
   if (!share || share.owner_user_id !== user.id) return reply(404, { error: 'Share not found.' });
 
-  if (Date.now() - new Date(share.created_at).getTime() > FRESH_SHARE_WINDOW_MS) {
-    return reply(409, { error: 'An invite email was already sent for this share.' });
-  }
-
   const { count, error: countError } = await supabase
     .from('property_shares')
     .select('id', { count: 'exact', head: true })
     .eq('owner_user_id', user.id)
     .gte('created_at', new Date(Date.now() - 60 * 60 * 1000).toISOString());
-  if (!countError && (count ?? 0) > MAX_INVITES_PER_HOUR) {
+  if (!countError && (count ?? 0) > MAX_INVITES_PER_HOUR && !force) {
     return reply(429, { error: 'Too many invites sent. Please try again later.' });
   }
 
   const house = Array.isArray(share.houses) ? share.houses[0] : share.houses;
-  const { html, text } = buildEmail(
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const ownerName =
+    (typeof meta.full_name === 'string' && meta.full_name) ||
+    (typeof meta.name === 'string' && meta.name) ||
+    '';
+
+  const { html, text, subject } = buildEmail(
+    ownerName,
     share.owner_email ?? user.email ?? 'A Rento user',
     house?.name ?? 'a property',
     share.role,
@@ -149,28 +163,41 @@ Deno.serve(async (req) => {
   );
 
   const fromName = (Deno.env.get('SMTP_FROM_NAME') ?? 'Rento').replace(/["<>\r\n]/g, '');
-  const transport = nodemailer.createTransport({
-    host: Deno.env.get('SMTP_HOST') ?? 'smtp.gmail.com',
-    port: 465,
-    secure: true,
-    auth: { user: smtpUser, pass: smtpPass },
+  const client = new SMTPClient({
+    connection: {
+      hostname: Deno.env.get('SMTP_HOST') ?? 'smtp.gmail.com',
+      port: 465,
+      tls: true,
+      auth: {
+        username: smtpUser,
+        password: smtpPass,
+      },
+    },
   });
 
   try {
-    await transport.sendMail({
-      from: { name: fromName, address: smtpUser },
+    await client.send({
+      from: `${fromName} <${smtpUser}>`,
       to: share.shared_with_email,
       replyTo: share.owner_email ?? user.email ?? undefined,
-      subject: 'A property was shared with you on Rento',
-      text,
+      subject,
+      content: text,
       html,
     });
   } catch (err) {
     console.error('send-invite-email: SMTP error', err);
-    return reply(502, { error: 'The email could not be sent.' });
+    const detail = err instanceof Error ? err.message : String(err);
+    return reply(502, {
+      error: 'The email could not be sent. Check Gmail App Password / SMTP settings.',
+      detail,
+    });
   } finally {
-    transport.close();
+    try {
+      await client.close();
+    } catch {
+      /* ignore */
+    }
   }
 
-  return reply(200, { sent: true });
+  return reply(200, { sent: true, to: share.shared_with_email });
 });
