@@ -17,6 +17,7 @@ import { AppUser, OwnerProfile, authService } from './services/authService';
 import { analyticsService } from './services/analyticsService';
 import { currencyService } from './services/currencyService';
 import { Toaster, toast } from './components/Common/Toast';
+import { LoadingScreen } from './components/Common/LoadingScreen';
 
 const LandingView = lazy(() => import('./components/Landing/LandingView').then((m) => ({ default: m.LandingView })));
 const PaymentHistory = lazy(() => import('./components/Payments/PaymentHistory').then((m) => ({ default: m.PaymentHistory })));
@@ -35,10 +36,6 @@ const getSavedActiveTab = (): string => {
 
 const errorMessage = (err: unknown, fallback: string): string =>
   err instanceof Error && err.message ? err.message : fallback;
-
-const ViewFallback = () => (
-  <div className="py-24 text-center text-xs font-semibold text-slate-400 dark:text-zinc-500">Loading...</div>
-);
 
 export function App() {
   const [user, setUser] = useState<AppUser | null>(() => (cloud ? null : authService.getDemoUser()));
@@ -440,7 +437,7 @@ export function App() {
       />
 
       <ErrorBoundary>
-        <Suspense fallback={<ViewFallback />}>
+        <Suspense fallback={<LoadingScreen />}>
           {showLanding ? (
             <LandingView
               onOpenAuth={() => setIsAuthOpen(true)}
@@ -450,22 +447,20 @@ export function App() {
           ) : (
             <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-8">
               {showDataPlaceholder && activeTab !== 'settings' && activeTab !== 'add-property' ? (
-                <div className="py-24 text-center space-y-3">
-                  {dataStatus === 'loading' ? (
-                    <p className="text-xs font-semibold text-slate-400 dark:text-zinc-500">Loading your properties...</p>
-                  ) : (
-                    <>
-                      <p className="text-sm font-semibold text-slate-600 dark:text-zinc-300">We couldn't load your data.</p>
-                      <button
-                        type="button"
-                        onClick={() => loadData()}
-                        className="btn-primary text-xs py-2 px-4 font-bold cursor-pointer"
-                      >
-                        Try again
-                      </button>
-                    </>
-                  )}
-                </div>
+                dataStatus === 'loading' ? (
+                  <LoadingScreen />
+                ) : (
+                  <div className="py-24 text-center space-y-3">
+                    <p className="text-sm font-semibold text-slate-600 dark:text-zinc-300">We couldn't load your data.</p>
+                    <button
+                      type="button"
+                      onClick={() => loadData()}
+                      className="btn-primary text-xs py-2 px-4 font-bold cursor-pointer"
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )
               ) : (
                 <>
                   {activeTab === 'dashboard' && (
