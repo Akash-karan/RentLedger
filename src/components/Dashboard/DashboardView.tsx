@@ -257,7 +257,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {/* Status Badge */}
                         <span className={`px-2.5 py-1 rounded-full text-xs font-semibold flex items-center space-x-1 ${
                           status === 'Paid'
-                            ? 'bg-slate-200 dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700'
+                            ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
                             : status === 'Action Needed'
                             ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-900/60'
                             : 'bg-slate-100 dark:bg-zinc-900 text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800'

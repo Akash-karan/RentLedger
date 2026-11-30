@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, CheckCircle2, Receipt, AlertTriangle, MessageCircle } from 'lucide-react';
+import { X, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { WhatsAppIcon } from '../Common/WhatsAppIcon';
 import confetti from 'canvas-confetti';
 import { House, Payment, PaymentMode, PaymentStatus, CurrencySymbol, getHouseMonthlyRent } from '../../types';
 import { currencyService } from '../../services/currencyService';
@@ -320,7 +321,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 
                 <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900/50 p-4">
                   <div className="flex items-center space-x-2 mb-2">
-                    <Receipt className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
+                    <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
                       Message preview
                     </span>
@@ -338,7 +339,12 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               </div>
 
               <div className="px-6 py-4 border-t border-slate-100 dark:border-zinc-800/80 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 shrink-0 bg-white dark:bg-[#141414] rounded-b-2xl">
-                <Button type="button" variant="secondary" icon={MessageCircle} onClick={handleSendWhatsApp}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  icon={(props) => <WhatsAppIcon {...props} className={`${props.className || ''} !stroke-none text-[#25D366]`.trim()} />}
+                  onClick={handleSendWhatsApp}
+                >
                   Send via WhatsApp
                 </Button>
                 <Button type="button" variant="primary" onClick={onClose}>

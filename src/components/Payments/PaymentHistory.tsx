@@ -5,8 +5,8 @@ import {
   Download,
   AlertTriangle,
   X,
-  MessageCircle,
 } from 'lucide-react';
+import { WhatsAppIcon } from '../Common/WhatsAppIcon';
 import type { ColInfo } from 'xlsx';
 import { toast } from '../Common/Toast';
 import { House, Payment, CurrencySymbol, getUserDisplayName, isActivePayment } from '../../types';
@@ -355,7 +355,7 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
                         ) : (
                           <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
                             p.status === 'Paid'
-                              ? 'bg-slate-200 dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700'
+                              ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
                               : p.status === 'Advance'
                               ? 'bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800'
                               : 'bg-slate-100 dark:bg-zinc-900 text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800'
@@ -390,7 +390,7 @@ export const PaymentHistory: React.FC<PaymentHistoryProps> = ({
                               className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
                               title="Send via WhatsApp"
                             >
-                              <MessageCircle className="w-4 h-4" />
+                              <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
                             </button>
                             {house?.userRole === 'viewer' ? (
                               <span className="text-[10px] font-bold uppercase text-slate-400 dark:text-zinc-500 pl-1">View only</span>
